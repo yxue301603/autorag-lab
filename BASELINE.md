@@ -1,6 +1,6 @@
 # 三任务基础代码使用说明
 
-此文档记录 `yxue301603/autorag-lab` 的基础对齐阶段，后续优化继续在同一私有仓库维护。
+此文档记录 `yxue301603/autorag-lab` 的基础对齐阶段，后续优化继续在同一公开仓库维护。
 
 本目录整理 QASPER、MuSiQue、MultiHop-RAG 的 DeepSeek Harness 基础实验。实现以官方 AutoRAGBench 提交 `2c32821b363a5613548bda023e2412b6c1e6d57d` 为基准，保留上游运行、评分、审核和安装入口，并提供三任务准备脚本。
 
