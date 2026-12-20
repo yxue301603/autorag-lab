@@ -1,5 +1,7 @@
 # AutoRAGBench
 
+本仓库的三任务基础代码整理说明、对齐结论和运行入口见 [BASELINE.md](BASELINE.md)。官方代码固定于 `2c32821b363a5613548bda023e2412b6c1e6d57d`，源码核验记录见 [docs/baseline-alignment.json](docs/baseline-alignment.json)。以下为上游使用说明。
+
 **A benchmark for LLM agents automating RAG system development.**
 
 An LLM agent (a model plus its harness, e.g. Codex CLI or Claude Code) gets a corpus, labelled question–answer
