@@ -1706,5 +1706,15 @@
     "gateway_linux": "passed all gateway and evaluator restart/budget assertions on Linux, CPU-only",
     "three_task_preparation_linux": "passed real official new_run entry for all three synthetic fixtures, empty workspace, original train, no generated dev, 21600 seconds, duplicate and invalid run ID rejection; no GPU submission",
     "local_shell_syntax": "prepare_baseline.sh passed"
+  },
+  "runtime_patches": {
+    "scripts/preflight.sh": {
+      "sha256": "f1859876e5f3799c2a0ce0a7483a017ca3538ece7f68a0f1f650d97d9dee8bf5",
+      "reason": "Fail early when the isolated Codex judge runtime or native optional dependency cannot start; audit and scoring rules are unchanged."
+    },
+    "judges/run_judges.sh": {
+      "sha256": "0dfa2ed82c22364d6af64878ce73d5623988df9cc855ed5dc77ea93050e17aac",
+      "reason": "Fail early when the isolated Codex judge runtime or native optional dependency cannot start; audit and scoring rules are unchanged."
+    }
   }
 }

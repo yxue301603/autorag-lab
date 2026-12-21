@@ -8,7 +8,7 @@
 
 ## 对齐结论
 
-代码层面采用固定上游版本，596 个上游文件的 LF 归一化 SHA-256 与基准一致。README 增加本说明入口。新增文件提供三任务入口和核验记录。
+代码层面以固定上游版本的 596 个文件为基准。2026-12-21 在 `scripts/preflight.sh` 和 `judges/run_judges.sh` 增加审核运行时启动检查，两处补丁的内容哈希和原因单独记录于 `docs/baseline-alignment.json` 的 `runtime_patches`，原上游哈希保留。其余 594 个文件保持基准内容。README 增加本说明入口，新增文件提供三任务入口和核验记录。
 
 | 环节 | 本基础版本行为 |
 | --- | --- |
@@ -51,6 +51,21 @@ cp .env.example .env
 ```
 
 在 `.env` 配置本人 `DEEPSEEK_API_KEY`，按照 `docs/agents.md` 安装相应 Agent CLI。模型放到 `models/`，数据由官方渠道下载后放到 `data/formal-v2/` 和 `hidden/formal-v2/`。`python scripts/check_data.py --sha256` 校验正式数据。运行目录位于无空格路径，Slurm 工具应在 PATH 中。
+
+## 审核 CLI 的目标平台安装和检查
+
+DeepSeek 开发任务的审核阶段使用 Codex CLI。开发 CLI 正常启动后，审核 CLI 仍需独立验证。在运行实验的 Linux 平台安装完整 Codex 包，npm 会选择对应 OS 和 CPU 的原生依赖。默认版本为论文环境的 `0.162.1`，可传入需要复现的明确版本。
+
+```bash
+bash scripts/install_codex.sh 0.162.1
+bash scripts/check_judge_runtime.sh
+```
+
+安装入口显式启用 npm optional dependencies，并验证主机与审核沙箱内的启动。复制现有运行时后也应执行检查，特别是从不同 OS 或 CPU 平台迁移时。只复制 `@openai/codex` 的 JavaScript launcher 可能遗漏同级原生包，例如 `@openai/codex-linux-x64`。检查使用审核的精确部署路径、只读绑定和干净环境，执行离线 `--version`，失败返回平台错误。它覆盖开发预检、手工审核和 `--eval-only` 恢复入口。审核模型连接和实际判断仍由现有审核流程完成。
+
+完整依赖已存在时，错误展开入口符号链接也会产生同样的缺包错误。2026-12-21 的部署故障属于这一情况。npm 的 `bin/codex` 应指向包内 launcher；复制时保留符号链接（例如 `cp -a` 或 Python `shutil.copytree(..., symlinks=True)`），并在目标沙箱再次运行检查。
+
+新回归测试可通过 `python -m unittest scripts.test_judge_runtime` 运行，覆盖完整运行时、原生依赖缺失、CLI 缺失、符号链接被展开、隔离环境及调用入口。符号链接测试在无法创建符号链接的系统上明确跳过。
 
 ## 三任务入口
 

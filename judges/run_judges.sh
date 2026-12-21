@@ -9,6 +9,8 @@
 set -uo pipefail
 source "${RAGENG_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/configs/pilot.env"
 source $RAGENG_ROOT/scripts/sandbox.sh
+# Cover manual judging and eval-only recovery as well as the build preflight.
+bash "$RAGENG_ROOT/scripts/check_judge_runtime.sh" || exit 3
 RUN_ID=$1; shift
 RUN=$RUNS_DIR/$RUN_ID; REC=$RECORDS_DIR/$RUN_ID
 J=$RAGENG_ROOT/judges

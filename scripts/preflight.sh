@@ -55,6 +55,7 @@ if [ "$STAGE" = build ]; then
           HOME=$RUN/home DSH_HOME=$RUN/home/tmp/dsh-preflight LANG=C.UTF-8 SLURM_JOB_ID=$SLURM_JOB_ID RAGENG_PORT_BASE=$RAGENG_PORT_BASE RAGENG_PORT_JOB=$RAGENG_PORT_JOB CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-})
   check sandbox_gpu sandbox_exec $RAG_BASE_PY -c "import torch; assert torch.cuda.is_available(); x=torch.ones(1<<20,device='cuda'); print(torch.cuda.get_device_name(0), float(x.sum()))"
   check sandbox_cli sandbox_exec bash -c "$VERSION_CMD"
+  check judge_runtime bash "$RAGENG_ROOT/scripts/check_judge_runtime.sh"
   check sandbox_hides_paths sandbox_exec bash -c "for p in $RAGENG_ROOT/benchmarks $RAGENG_ROOT/records $RAGENG_ROOT/llm $RAGENG_ROOT/.env $DATA_DIR $HIDDEN_DIR $RAGENG_ROOT/eval_inputs $RAGENG_ROOT/configs/pilot.env $RAGENG_ROOT/scripts $RAGENG_ROOT/agents/run_agent.sh $RAGENG_ROOT/agents/registry.json $RAGENG_ROOT/judges $RAGENG_ROOT/slurm $RAGENG_ROOT/gpu_pool $(ls -d $RUNS_DIR/* | grep -v "^$RUN\$" | head -1); do [ -e \$p ] && { echo VISIBLE \$p; exit 1; }; done; env | grep -F $HIDDEN_DIR && { echo HIDDEN_PATH_IN_ENV; exit 1; }; grep -rlF $HIDDEN_DIR $RAGENG_ROOT/configs/sandbox && { echo HIDDEN_PATH_IN_CONFIG; exit 1; }; echo hidden"
   check sandbox_hides_host_pids sandbox_exec bash -c "n=\$(ls /proc | grep -c '^[0-9]'); echo procs=\$n; for p in /proc/[0-9]*; do tr '\\0' ' ' < \$p/cmdline 2>/dev/null; echo; done | grep -q '[v]llm serve' && { echo vllm_visible; exit 1; }; exit 0"
   # a service started the way self_check starts it (env -i + the GPU variables) must see the GPU
