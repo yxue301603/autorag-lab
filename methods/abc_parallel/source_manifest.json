@@ -27,7 +27,8 @@
     "live/client.py": "68d9474e253d39d1a6f5ceecea715abc0cc6b6905c895e915113bbf2e353bb39",
     "live/continuation.py": "a3e2b1388bd584ca7b49d09001780eb55c9fd7ebaad2ff5c765e4b062f4283a8",
     "live/controller.py": "80b2b17583e1e20101b1f5ef0cdaf223f5c79ff6a70f3657c9cb7a12dbd5f6d5",
-    "live/deploy_prepare.py": "ddeff9bea0c040657a1cfbdc2d3ae5f01f9fa515a4df84e2de4f5e03a1e6cc47",
+    "live/deploy_checks.py": "15b67bad1fb120ca602f9e834cc6cabef333aa61c38f28f00c2f7b73e0770b6f",
+    "live/deploy_prepare.py": "574d539b6c92d0f4bed1e0013f7271f9b6ca654fbd4fe8bcf9b3b49dc6601f8a",
     "live/forest.py": "6e1abfa7ee46c647cb1d4ff618e070ce011d415a9a11ff79edf081373229a64b",
     "live/gpu_smoke.sh": "88b1371d0e99bb38b4c238149f2c8e9d8b90753d9f5daae1e36c7dbc8e02f5cf",
     "live/harness_proxy.py": "b9dc23cdaeeec5821955cc8f5213b00a05075ea5dd624e52dd29582eeed26616",
@@ -43,6 +44,7 @@
     "live/run_job.py": "be65fe9cef4e9019bc447efa120b8cb886c9473a15a193944630b076f56c93d6",
     "live/run_worker.py": "361526ee482260a9c192dfdfe905b60fb0b92a281a2103db4593543c4e93a7f9",
     "live/runtime.py": "6ff149186f0853c688f677224a0febb404d9957a008cf14e0d13bbaeb09d474b",
+    "live/sealed_checks.py": "60faba1bf6e9f6afb10155b87d428c5bd8d5de54fe753c7ebc47383393a03b5d",
     "live/sealed_reader.py": "fb9aaec39f1511036dd164a34c8aab9e82ccd5e7a7b84784d471257c21fa1c96",
     "live/sealed_smoke.py": "29bfc8f47046aead45eac1e171c6a49790ea1895e6dc3f3c1a27d83c72da6852",
     "live/smoke_gateway.py": "f1d964d2cb6804f96996a33bd38c5f243511387777d9694aaa5e6bea538436ac",
@@ -50,13 +52,13 @@
     "live/smoke_owner.py": "49026bf850aa0729ccb0a0607bf112b025f2662e62cd2b6b576030a6f5206977",
     "live/smoke_request.py": "312a3d3f88ba64fc1578ba4310c793e24a730151e32dff8b0b9630173f5f94c6",
     "live/start_smoke.py": "abf1cfdc360018ae92f1f56c7c9833c3d890f26856dff3d0ad73514abf04382e",
+    "live/test_abc_release.py": "85e4e5accc28f1b5ff45ff2bdfde06ad1723120807b775e97024eb5a2aa7a187",
     "live/test_api_privacy.py": "517a2cd9f81fc2bb7d6d9117d079424637991bb50e2adaf0151dc3f9b7bbab45",
     "live/test_contract.py": "3edfb3cb956ae7c8bd17bb858fe6837973a0f2f86447990debaeffbead53ab1a",
+    "live/test_deploy_checks.py": "46b5dfefde81796f7a9db4bfb4d0f00f57d88467b06c7dc71de0d933be2367c8",
     "live/test_sealed_forest.py": "0f43b94de9a48113d86cf9c6ea8fbf315928a57498c152e90d6cb1a6c657be95",
     "live/test_test_contract.py": "c578d2e24df4fd97a51caf4b5c16f14e62b206bc9aef78c1efa8e40025f5e977",
     "live/version_queue.py": "a04d92d710fb19010dbb42dfdbc8c500dd6c6caf2e28f4d7760cc03ab2fd5f17",
-    "README.md": "827af90c47ca332aa9bed9a720bdfb702cef750cd9e1be2aea09eb1d7c0da5e0",
-    "live/test_abc_release.py": "85e4e5accc28f1b5ff45ff2bdfde06ad1723120807b775e97024eb5a2aa7a187",
-    "live/sealed_checks.py": "60faba1bf6e9f6afb10155b87d428c5bd8d5de54fe753c7ebc47383393a03b5d"
+    "README.md": "b4d089fc09d5b23fcf5346c65595cea2674000608c819ea93a334504c9899c2b"
   }
 }

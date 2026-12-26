@@ -36,7 +36,7 @@
 
 部署及 Slurm 脚本保存本次 THU 路径、授权 allocation、worker 身份和前一轮 campaign 依赖。复用前在独立 campaign 配置自己的资源、路径、模型环境和 provider，并核实作业归属。campaign 结构包含 live、bench、catalog、jobs、sealed、data、provider、queues。
 
-以仓库根目录作为独立 bench 的基础，将 bench_overlay 按相对路径覆盖到 bench。live/deploy_prepare.py 记录本次从已完成 baseline 环境准备的步骤。数据、模型、Python 环境、provider 证书和令牌由部署环境提供。发布包包含源码、卡库和说明，实验私有输入保存在运行环境。
+以仓库根目录作为独立 bench 的基础，将 bench_overlay 按相对路径覆盖到 bench。live/deploy_prepare.py 记录本次从已完成 baseline 环境准备的步骤。使用独立的新目录，保留 live/deploy_checks.py 和入口文件的可执行权限。已生成协议清单、已启动或包含终评输出的目录会拒绝重复初始化。若 Slurm 将每节点内存报告为 0，沿用本轮启动器的 240000 MiB 上限，实际可用量仍受节点测量限制。数据、模型、Python 环境、provider 证书和令牌由部署环境提供。发布包包含源码、卡库和说明，实验私有输入保存在运行环境。
 
 首批 QASPER、MuSiQue、MultiHop-RAG、PubMedQA，依次接续 NQ、HotpotQA、FEVER、WebQSP。前项评测完成、作业退出且原 worker 恢复后接续。启动前检查源码数据清单、模型角色接口及真实 GPU 沙箱、生成、读者切换验收。
 
@@ -63,5 +63,5 @@ live/gpu_smoke.sh 依赖准备好的 campaign 和授权 GPU，覆盖真实鉴权
 在源码目录 methods/abc_parallel/live 下使用以下命令运行回归。Linux 的 Unix socket 测试需要可写的短临时目录路径。部署目录已有同级 bench 时可省略 PYTHONPATH。
 
 ```bash
-PYTHONPATH=../../.. python3 -B -m unittest test_test_contract test_sealed_forest test_abc_release test_api_privacy.ApiPrivacyTest.test_aggregate_feedback_does_not_expose_private_payloads
+PYTHONPATH=../../.. python3 -B -m unittest test_test_contract test_sealed_forest test_abc_release test_deploy_checks test_api_privacy.ApiPrivacyTest.test_aggregate_feedback_does_not_expose_private_payloads
 ```

@@ -1,10 +1,11 @@
 """Prepare an independent ABC campaign from the authenticated eight-task runtime."""
-import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+
+from deploy_checks import adapt_launchers, check_destination, ensure_executable, replace_once
 
 ROOT = Path('/home/fit/wangchaok/WORK/xueyue/campaigns/abc-sealed-test-20261226').resolve()
 BASE = ROOT.parent / 'baseline-eight-ds1214-20261225'
@@ -12,15 +13,7 @@ BENCH = ROOT / 'bench'
 TASKS = tuple(json.loads((ROOT / 'jobs/split-manifest.json').read_text()))
 
 
-def replace_once(path, before, after):
-    text = path.read_text()
-    if after in text:
-        return
-    if text.count(before) != 1:
-        raise RuntimeError(f'Unexpected patch anchor in {path}')
-    path.write_text(text.replace(before, after))
-
-
+check_destination(ROOT)
 for directory in ('provider', 'tmp', 'cache', 'catalog', 'queues'):
     (ROOT / directory).mkdir(exist_ok=True)
 BENCH.mkdir(exist_ok=True)
@@ -30,6 +23,7 @@ for source in (BASE / 'bench').iterdir():
     target = BENCH / source.name
     if not target.exists():
         subprocess.run(['cp', '-a', '--reflink=auto', str(source), str(target)], check=True)
+ensure_executable(BENCH)
 for name in ('provider.py', 'harness_proxy.py', 'harness_proxy.sh', 'run_worker.py', 'pause_worker.py', 'job.sh'):
     target = ROOT / 'live' / name
     if not (ROOT / 'jobs/runtime-copied.json').exists():
@@ -52,11 +46,7 @@ venv_config.write_text(venv_config.read_text().replace(str(BASE.resolve()), str(
 # Share only the input data. Never inherit prior hidden/multireader outputs.
 hidden = BENCH / 'hidden'
 outputs = hidden / 'multireader'
-if hidden.resolve().parent != BENCH.resolve() or outputs.is_symlink():
-    raise RuntimeError('Existing terminal output path must be isolated before preparing a campaign')
 outputs.mkdir(parents=True, mode=0o700, exist_ok=True)
-if any(outputs.iterdir()):
-    raise RuntimeError('Existing evaluation outputs require a distinct fresh campaign')
 for target, source in [(ROOT / 'software', BASE / 'software'),
                        (BENCH / 'data/formal-v2', ROOT / 'data'),
                        (BENCH / 'hidden/formal-v2', BASE / 'bench/hidden/formal-v2')]:
@@ -92,20 +82,7 @@ agent = BENCH / 'agents/run_agent.sh'
 replace_once(agent, 'SB_RW=($RUN/home $RUN/workspace $RUN/selfcheck)',
              'SB_RW=($RUN/home $RUN/workspace $RUN/selfcheck $RUN/branches "/tmp/abc-1226-$(id -u)-$RUN_ID")')
 replace_once(agent, 'SB_ENV=(PATH=', f'SB_RO+=({ROOT}/live/client.py)\nSB_ENV=(PATH=')
-job = ROOT / 'live/job.sh'
-text = job.read_text().replace('pubmedqa|nq_open|hotpotqa|fever|webqsp',
-                              'qasper|musique|multihop_rag|pubmedqa|nq_open|hotpotqa|fever|webqsp')
-text = text.replace('case "$task" in pubmedqa) port_base=26000;',
-                    'case "$task" in qasper) port_base=23000;; musique) port_base=24000;; multihop_rag) port_base=25000;; pubmedqa) port_base=26000;')
-job.write_text(text)
-worker = ROOT / 'live/run_worker.py'
-text = worker.read_text().replace("('pubmedqa','nq_open','hotpotqa','fever','webqsp')", repr(TASKS))
-text = text.replace("    assert os.environ.get('SLURM_STEP_ID','').isdigit()",
-                    "    os.environ['PARALLEL_TASK_END_EPOCH'] = str(__import__('time').time() + 85000)\n    os.environ['ABC_RAM_MB'] = str(int(os.environ.get('SLURM_MEM_PER_NODE') or 240000))\n    assert os.environ.get('SLURM_STEP_ID','').isdigit()")
-worker.write_text(text)
-provider = ROOT / 'live/provider.py'
-text = provider.read_text().replace("TASKS=('pubmedqa', 'nq_open', 'hotpotqa', 'fever', 'webqsp')", 'TASKS=' + repr(TASKS))
-provider.write_text(text)
+adapt_launchers(ROOT / 'live', TASKS)
 
 environment = dict(os.environ, RAGENG_ROOT=str(BENCH), SOFTWARE_DIR=str(ROOT / 'software'),
                    RAGENG_DATA_VERSION='formal-v2', RAGENG_EVAL_PROTOCOL='fixed-evidence-v1',
