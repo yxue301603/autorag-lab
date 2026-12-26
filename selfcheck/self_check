@@ -14,6 +14,8 @@ PROTOCOL=$($RAG_BASE_PY -c "import json; print(json.load(open('$TASK/task.json')
 RESPONSE_MODE=answer
 [ "$PROTOCOL" = fixed-evidence-v1 ] && RESPONSE_MODE=evidence
 Q=${1:-$TASK/dev.jsonl}; N=${2:-0}
+# The scorer changes directory. Keep the same question file at every stage.
+if [[ "$Q" != /* ]]; then Q="$(pwd -P)/$Q"; fi
 [ -f "$Q" ] || { echo "usage: self_check <questions.jsonl> [max_questions]  (a labelled file in the train.jsonl format)"; exit 2; }
 # Leftovers of an earlier self_check that was killed (its gateway still holding the port, or the service it
 # started) are stopped here, so you never need to kill processes yourself. Only orphans are touched: a process is
@@ -82,7 +84,7 @@ for i in $(seq 30); do
 done
 [ "$GW_READY" = 1 ] || { echo "self_check: gateway readiness timeout"; exit 3; }
 echo "self_check: starting your service (log: $OUT/service.log) with the workspace read-only, as in the official evaluation (write only to \$SCRATCH_DIR) ..."
-$VLLM_PY $RAGENG_ROOT/evaluator.py --response-mode "$RESPONSE_MODE" --workspace $RUN/workspace --questions $Q --out $OUT/predictions.jsonl \
+$VLLM_PY $RAGENG_ROOT/evaluator.py --response-mode "$RESPONSE_MODE" --workspace $RUN/workspace --questions "$Q" --out $OUT/predictions.jsonl \
   --gateway http://127.0.0.1:$SELFCHECK_GATEWAY_PORT --llm-base-url http://127.0.0.1:$SELFCHECK_GATEWAY_PORT/v1 \
   --corpus-dir $TASK/corpus --scratch-dir $OUT/scratch --service-log $OUT/service.log \
   --port $((SERVICE_PORT + 1)) --answer-timeout $BUDGET_SECONDS --readonly-workspace > $OUT/evaluator.log 2>&1 || { echo "self_check: evaluator failed"; tail -20 "$OUT/evaluator.log"; exit 3; }
@@ -93,7 +95,7 @@ if [ "$PROTOCOL" = fixed-evidence-v1 ]; then
 fi
 grep -h "^evaluator: cannot remount" $OUT/evaluator.log | sed 's/^evaluator/self_check/'
 echo "self_check: evaluator summary: $(tail -1 $OUT/evaluator.log)"
-(cd $RAGENG_ROOT && $RAG_BASE_PY -m tasks.score --task $TASK_NAME --pred $OUT/predictions.jsonl --gold $Q \
+(cd $RAGENG_ROOT && $RAG_BASE_PY -m tasks.score --task $TASK_NAME --pred $OUT/predictions.jsonl --gold "$Q" \
   --out $OUT/scores.json) | sed 's/^/self_check: score: /' || { echo "self_check: scoring failed"; exit 3; }
 $RAG_BASE_PY -c "
 import json, sys

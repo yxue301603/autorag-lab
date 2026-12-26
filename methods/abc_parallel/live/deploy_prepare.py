@@ -67,6 +67,18 @@ shutil.copy2(ROOT.parent / 'paper-abc-20261213/catalog/cards_v2.json', ROOT / 'c
 shutil.copy2(BASE / 'jobs/original_workers.json', ROOT / 'jobs/original_workers.json')
 shutil.copy2(BASE / 'jobs/launch_budget.json', ROOT / 'jobs/launch_budget.json')
 
+# New campaigns may copy a pre-fix template from a previous baseline.
+self_check = BENCH / 'selfcheck/self_check'
+if not self_check.resolve().is_relative_to(BENCH.resolve()) or self_check.is_symlink():
+    raise RuntimeError('Expected a campaign-local self_check template')
+questions = 'Q=${1:-$TASK/dev.jsonl}; N=${2:-0}'
+if 'if [[ "$Q" != /* ]]; then' not in self_check.read_text():
+    replace_once(self_check, questions,
+                 questions + '\n# The scorer changes directory. Keep the same question file at every stage.\n'
+                 'if [[ "$Q" != /* ]]; then Q="$(pwd -P)/$Q"; fi')
+replace_once(self_check, '--questions $Q --out', '--questions "$Q" --out')
+replace_once(self_check, '--gold $Q ', '--gold "$Q" ')
+
 replace_once(BENCH / 'scripts/new_run.sh', 'cp -al $PUB/corpus $RUN/task/corpus',
              'cp -al "$(readlink -f "$PUB/corpus")" $RUN/task/corpus')
 launcher = BENCH / 'slurm/run.sbatch'

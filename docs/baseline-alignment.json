@@ -1715,6 +1715,10 @@
     "judges/run_judges.sh": {
       "sha256": "0dfa2ed82c22364d6af64878ce73d5623988df9cc855ed5dc77ea93050e17aac",
       "reason": "Fail early when the isolated Codex judge runtime or native optional dependency cannot start; audit and scoring rules are unchanged."
+    },
+    "selfcheck/self_check": {
+      "sha256": "f6089d22e68e2dab7ae8388767ba932d03da012b7bf1f57e10edb0b57c3faad3",
+      "reason": "Resolve the labelled file in the caller working directory before scoring changes directories. Preserve spaces in the path for evaluation and scoring."
     }
   }
 }

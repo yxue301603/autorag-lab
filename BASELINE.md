@@ -8,7 +8,7 @@
 
 ## 对齐结论
 
-代码层面以固定上游版本的 596 个文件为基准。2026-12-21 在 `scripts/preflight.sh` 和 `judges/run_judges.sh` 增加审核运行时启动检查，两处补丁的内容哈希和原因单独记录于 `docs/baseline-alignment.json` 的 `runtime_patches`，原上游哈希保留。其余 594 个文件保持基准内容。README 增加本说明入口，新增文件提供三任务入口和核验记录。
+代码层面以固定上游版本的 596 个文件为基准。2026-12-21 在 `scripts/preflight.sh` 和 `judges/run_judges.sh` 增加审核运行时启动检查。2026-12-26 修正了 `selfcheck/self_check` 使用相对题集路径时切换目录后评分失败的问题。三处运行时补丁的哈希和原因记录于 `docs/baseline-alignment.json` 的 `runtime_patches`，原上游哈希保留。其余 593 个文件保持基准内容。历史实验和已冻结的任务未改动。README 增加本说明入口，新增文件提供三任务入口和核验记录。
 
 | 环节 | 本基础版本行为 |
 | --- | --- |
