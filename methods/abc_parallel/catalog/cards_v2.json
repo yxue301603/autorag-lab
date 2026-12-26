@@ -1,0 +1,424 @@
+[
+  {
+    "action": "Add one lexical BM25 candidate list alongside the existing retriever and fuse ranks.",
+    "add_component": "lexical",
+    "cost": "One inverted index; modest query cost.",
+    "evidence": "Dense retrieval improved QA retrieval on the DPR evaluations; BEIR found BM25 competitive across heterogeneous collections.",
+    "failure": "If both rankings retrieve the same documents there is no new recall; noisy lexical hits may evict paraphrases.",
+    "id": "lexical-fallback",
+    "mechanism_aliases": [
+      "lexical fallback",
+      "add bm25",
+      "missing exact match"
+    ],
+    "minimum_test": "Keep the final document limit fixed. Compare support recall and answer quality with the channel off/on.",
+    "requires_any": [
+      "dense"
+    ],
+    "signal": "Literal identifiers, numbers, names or acronyms go missing in semantic retrieval; exact match recall drops.",
+    "sources": [
+      {
+        "id": "BEIR",
+        "url": "https://arxiv.org/abs/2104.08663"
+      },
+      {
+        "id": "DPR",
+        "url": "https://aclanthology.org/2020.emnlp-main.550/"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "lexical exact names rare term sparse missing document coverage"
+  },
+  {
+    "action": "Add a local bi-encoder candidate channel over the same corpus passages.",
+    "add_component": "dense",
+    "cost": "Embedding build, disk and an extra nearest-neighbour query.",
+    "evidence": "Supervised dense retrieval can beat lexical retrieval in-domain; zero-shot transfer is uneven.",
+    "failure": "Domain shift or rare entities can make the lexical baseline stronger; an encoder may not fit the time budget.",
+    "id": "semantic-recall",
+    "mechanism_aliases": [
+      "bi-encoder",
+      "semantic channel",
+      "dense retrieval",
+      "dense candidate",
+      "synonym"
+    ],
+    "minimum_test": "Compare fixed-depth recall, dev answers and p95 query latency against lexical alone; retain the original excerpts.",
+    "requires_any": [
+      "lexical"
+    ],
+    "signal": "Misses are paraphrases with little word overlap, including when the full candidate list is inspected.",
+    "sources": [
+      {
+        "id": "DPR",
+        "url": "https://aclanthology.org/2020.emnlp-main.550/"
+      },
+      {
+        "id": "BEIR",
+        "url": "https://arxiv.org/abs/2104.08663"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "synonyms semantic paraphrase recall missing dense embeddings lexical mismatch"
+  },
+  {
+    "action": "Fuse existing channel rankings by reciprocal rank instead of adding raw scores.",
+    "add_component": "rank_fusion",
+    "cost": "Merge operation plus existing channel costs.",
+    "evidence": "Original fusion comparisons concern ranking quality; downstream answer quality requires a separate check.",
+    "failure": "High correlation gives little gain; a unique high-confidence exact hit can be diluted.",
+    "id": "rank-fusion",
+    "mechanism_aliases": [
+      "reciprocal rank",
+      "score calibration"
+    ],
+    "minimum_test": "Hold each channel, candidate budget and returned depth fixed. Compare support in the head and dev answers.",
+    "requires_any": [
+      "multiple_rankings"
+    ],
+    "signal": "Two retrieval channels find complementary passages; raw scores have incompatible ranges.",
+    "sources": [
+      {
+        "id": "RRF",
+        "url": "https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf"
+      },
+      {
+        "id": "BEIR",
+        "url": "https://arxiv.org/abs/2104.08663"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "hybrid reciprocal rank fusion channels calibration conflicting scores recall"
+  },
+  {
+    "action": "Apply a local cross-encoder to reorder a bounded prefix of the existing list.",
+    "add_component": "cross_encoder",
+    "cost": "Pairs scored per query; may dominate GPU latency.",
+    "evidence": "Passage reranking improves ranking on some collections; BEIR reports higher computation.",
+    "failure": "A reranker cannot recover missing candidates. Distribution shift can demote literal matches.",
+    "id": "rerank-head",
+    "mechanism_aliases": [
+      "cross-encoder",
+      "rerank head"
+    ],
+    "minimum_test": "Keep the same passages and packing budget; compare answer quality, head recall and p95 latency with ranking on/off.",
+    "requires_any": [
+      "candidate_list"
+    ],
+    "signal": "Relevant evidence is in the candidate pool but absent from the first few returned items.",
+    "sources": [
+      {
+        "id": "MONO",
+        "url": "https://arxiv.org/abs/1901.04085"
+      },
+      {
+        "id": "BEIR",
+        "url": "https://arxiv.org/abs/2104.08663"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "head precision support recall first5 returned ordering rerank noisy top ranks"
+  },
+  {
+    "action": "Use token-level late interaction to rescore a small shared shortlist.",
+    "add_component": "late_interaction",
+    "cost": "Extra token vectors or online candidate encoding.",
+    "evidence": "Late interaction trades additional storage for token-level matching and precomputable document representations.",
+    "failure": "Token matches can reward unrelated mentions; check contradictory and exact-name cases.",
+    "id": "multivector",
+    "mechanism_aliases": [
+      "maxsim",
+      "late interaction"
+    ],
+    "minimum_test": "Hold the shortlist fixed and compare single-vector order against token-level scores.",
+    "requires_any": [
+      "candidate_list"
+    ],
+    "signal": "One document embedding matches the topic but misses a second discriminative query term.",
+    "sources": [
+      {
+        "id": "COLBERT",
+        "url": "https://arxiv.org/abs/2004.12832"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "fine grained token late interaction partial match distractor document encoder"
+  },
+  {
+    "action": "Use one fixed-generator pseudo-document only as an additional query over the supplied corpus.",
+    "add_component": "query_expansion",
+    "cost": "One generation and one retrieval; consumes query budget.",
+    "evidence": "Generation-based expansion improves retrieval in reported settings; HyDE explicitly describes possible hallucination.",
+    "failure": "Invented specifics can cause query drift. Synthetic text must never be returned as evidence.",
+    "id": "query-expansion",
+    "mechanism_aliases": [
+      "pseudo-document",
+      "query expansion"
+    ],
+    "minimum_test": "Preserve the original query channel and evidence length; compare exact supporting documents and final answers.",
+    "requires_any": [
+      "candidate_list"
+    ],
+    "signal": "User language and relevant passage vocabulary differ; original query recall is weak.",
+    "sources": [
+      {
+        "id": "Q2D",
+        "url": "https://aclanthology.org/2023.emnlp-main.585/"
+      },
+      {
+        "id": "HYDE",
+        "url": "https://aclanthology.org/2023.acl-long.99/"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "lexical mismatch paraphrase expansion query synonyms missing evidence recall"
+  },
+  {
+    "action": "Issue one follow-up corpus query using a bridge mention grounded in a first-hop excerpt.",
+    "add_component": "bridge_query",
+    "cost": "One extra lookup, plus any metered local generation.",
+    "evidence": "Interleaving retrieval and reasoning improved multi-step retrieval in the paper; the grounded single-hop variant is a proposed adaptation.",
+    "failure": "A mistaken bridge propagates the error; do not return generated reasoning as evidence.",
+    "id": "bridge-query",
+    "mechanism_aliases": [
+      "bridge mention",
+      "second hop",
+      "missing hop"
+    ],
+    "minimum_test": "Keep total returned characters and document count fixed and compare all-support recall and answers.",
+    "requires_any": [
+      "candidate_list"
+    ],
+    "signal": "Initial evidence answers one hop while the linking document is absent from returned evidence.",
+    "sources": [
+      {
+        "id": "IRCOT",
+        "url": "https://aclanthology.org/2023.acl-long.557/"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "multi hop entity bridge missing second hop recall complementary documents"
+  },
+  {
+    "action": "Attach the preceding original sentence to each selected chunk within the same document.",
+    "add_component": "adjacent_context",
+    "cost": "Offset bookkeeping; longer passages reduce capacity.",
+    "evidence": "Contextual chunk encodings and index-time context can help retrieval; adjacent verbatim context is a cheaper hypothesis.",
+    "failure": "Adjacent text can displace a required passage from a different document.",
+    "id": "context-window",
+    "mechanism_aliases": [
+      "antecedent",
+      "preceding sentence"
+    ],
+    "minimum_test": "Hold overall evidence tokens fixed. Compare answers gained from context against displaced evidence.",
+    "requires_any": [
+      "passage_chunks"
+    ],
+    "signal": "A retrieved passage has a pronoun or undefined abbreviation whose antecedent is outside the chunk.",
+    "sources": [
+      {
+        "id": "CHUNK",
+        "url": "https://arxiv.org/abs/2409.04701"
+      },
+      {
+        "id": "CONTEXT",
+        "url": "https://www.anthropic.com/news/contextual-retrieval"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "chunk boundary reference antecedent pronoun context long document segmentation"
+  },
+  {
+    "action": "Encode longer document windows before pooling token vectors into the original chunk embeddings.",
+    "add_component": "contextual_embeddings",
+    "cost": "Requires long-context encoder and re-indexing.",
+    "evidence": "Late versus naive chunking isolates the timing of chunk pooling.",
+    "failure": "Documents beyond the encoder window still lose context; small corpora may gain little.",
+    "id": "contextual-encoding",
+    "mechanism_aliases": [
+      "late chunking",
+      "chunk pooling"
+    ],
+    "minimum_test": "Keep segmentation, returned text and similarity measure fixed, then compare recall and answer quality.",
+    "requires_any": [
+      "dense"
+    ],
+    "signal": "Small chunks are searchable but lose document context in their vectors.",
+    "sources": [
+      {
+        "id": "CHUNK",
+        "url": "https://arxiv.org/abs/2409.04701"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "contextual embedding late chunking document referent dense chunk"
+  },
+  {
+    "action": "For long retrieved passages deliver a contiguous original sentence window around the strongest match.",
+    "add_component": "extractive_window",
+    "cost": "Sentence offsets and scoring; can shorten reader input.",
+    "evidence": "RECOMP studies extractive and abstractive compression; only verbatim spans are admissible here.",
+    "failure": "Dates, negation and supporting qualifiers may lie outside the window; do not paraphrase evidence.",
+    "id": "extractive-pack",
+    "mechanism_aliases": [
+      "sentence window",
+      "context compression"
+    ],
+    "minimum_test": "Hold retrieved document IDs and total cap fixed. Measure answer change and support retained after packing.",
+    "requires_any": [
+      "passage_chunks"
+    ],
+    "signal": "Useful evidence is present but unrelated sentences exhaust the reader's context.",
+    "sources": [
+      {
+        "id": "RECOMP",
+        "url": "https://arxiv.org/abs/2310.04408"
+      },
+      {
+        "id": "LOST",
+        "url": "https://aclanthology.org/2024.tacl-1.9/"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "long context compression evidence budget truncated packing noisy paragraph precision"
+  },
+  {
+    "action": "Move the highest-ranked original support candidate to the beginning while preserving the rest of the order.",
+    "add_component": "head_promotion",
+    "cost": "Low CPU cost; no new retrieval call.",
+    "evidence": "Position sensitivity varies with model and task in controlled long-context experiments.",
+    "failure": "Head-biased readers can benefit, but other readers or multi-hop ordering may regress; position alone adds no recall.",
+    "id": "position",
+    "mechanism_aliases": [
+      "middle position",
+      "reader position"
+    ],
+    "minimum_test": "Use identical excerpts and lengths; compare paired answer scores and count how often the order actually changes.",
+    "requires_any": [
+      "candidate_list"
+    ],
+    "signal": "Candidate recall stays constant while the reader fails on evidence buried in the middle.",
+    "sources": [
+      {
+        "id": "LOST",
+        "url": "https://aclanthology.org/2024.tacl-1.9/"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "lost middle order context position reader head tail evidence rank"
+  },
+  {
+    "action": "Add a coarse section index for candidate selection and map hits back to verbatim child passages.",
+    "add_component": "section_index",
+    "cost": "One extra index and candidate mapping.",
+    "evidence": "The paper evaluated multi-level retrieval; a section index is a lower-cost adaptation.",
+    "failure": "A coarse match can bury a highly specific answer; never return generated summaries as evidence.",
+    "id": "hierarchy",
+    "mechanism_aliases": [
+      "coarse section",
+      "hierarchical retrieval"
+    ],
+    "minimum_test": "Keep passage and character limits fixed; compare coverage and accuracy for broad vs local questions.",
+    "requires_any": [
+      "passage_chunks"
+    ],
+    "signal": "Flat passage retrieval finds isolated details while the question needs an entire section or theme.",
+    "sources": [
+      {
+        "id": "RAPTOR",
+        "url": "https://arxiv.org/abs/2401.18059"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "global question hierarchy section coarse to fine thematic context coverage"
+  },
+  {
+    "action": "Increase graph-search effort at fixed index and embedding configuration.",
+    "add_component": null,
+    "cost": "More vector comparisons; same index.",
+    "evidence": "Graph and vector search studies describe a measurable recall/latency trade-off.",
+    "failure": "If exact search is equally poor, tuning ANN cannot fix the embedding; stop on latency regression.",
+    "id": "ann-recall",
+    "mechanism_aliases": [
+      "approximate neighbors",
+      "graph search effort"
+    ],
+    "minimum_test": "On a public query sample compare ANN neighbors to exact search, answer gain and p95 latency.",
+    "requires_any": [
+      "ann_graph"
+    ],
+    "signal": "Dense retrieval is fast but candidate recall is unexpectedly low relative to an exact sample.",
+    "sources": [
+      {
+        "id": "HNSW",
+        "url": "https://arxiv.org/abs/1603.09320"
+      },
+      {
+        "id": "FAISS",
+        "url": "https://arxiv.org/abs/2401.08281"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "ann approximate nearest neighbors vector index latency recall search depth"
+  },
+  {
+    "action": "Add a conservative score-gap cutoff on the tail of already retrieved passages.",
+    "add_component": "tail_cutoff",
+    "cost": "Small filtering cost; calibrate only on allowed training material.",
+    "evidence": "Selective augmentation can avoid distracting evidence; score-gap filtering is a testable proxy, not the paper's trained compressor.",
+    "failure": "Uncalibrated scores can remove the bridge hop; a lower context budget can hide this cost.",
+    "id": "filter-noise",
+    "mechanism_aliases": [
+      "noisy tail",
+      "score gap"
+    ],
+    "minimum_test": "Compare against the same maximum budget; report removed supports and answer regressions on low-confidence questions.",
+    "requires_any": [
+      "candidate_list"
+    ],
+    "signal": "Poor-quality retrieved text fills the reader input even when few candidates are strong.",
+    "sources": [
+      {
+        "id": "RECOMP",
+        "url": "https://arxiv.org/abs/2310.04408"
+      },
+      {
+        "id": "BEIR",
+        "url": "https://arxiv.org/abs/2104.08663"
+      }
+    ],
+    "status": "literature hypothesis",
+    "tags": "irrelevant context over retrieval scores weak filtering confidence noisy long evidence"
+  },
+  {
+    "id": "grounded-bridge-followup",
+    "status": "Public pilot extension, new hypothesis on this node",
+    "signal": "Multi-hop support remains missing after hybrid retrieval with reranking; head anchors contain a plausible intermediate entity.",
+    "action": "Ask the serving generator for one search query naming a new term copied from the anchors and the missing relation. Reject ungrounded queries. Reuse retrieval and rerank against the follow-up. Keep leading anchors and promote a short deduplicated list of original passages.",
+    "contrast": "Original-question filters can reject passages that answer the follow-up. Treat rule-based entity matching, generated subquestions and grounded follow-ups as distinct variants.",
+    "cost": "One additional generator call and one retrieval and reranking pass.",
+    "failure": "Wrong anchors, single-hop questions, missing context, redundant evidence, call or time pressure.",
+    "provenance": "Local public paired pilot; extension of bridge-query. No hidden selection.",
+    "evidence": "Off/on public pilot with a development reader. Generalization unconfirmed.",
+    "minimum_test": "Paired public off/on with fixed assets, packing and reader. Check paired QA, coverage, retrieval latency, abstentions and gateway limits. Fall back to inherited order if validation fails.",
+    "add_component": "grounded_followup",
+    "requires_any": [
+      "candidate_list"
+    ],
+    "tags": "multi hop missing support bridge query original excerpt grounded missing relation rerank follow up",
+    "mechanism_aliases": [
+      "missing hop",
+      "follow-up",
+      "anchor entity",
+      "grounded query",
+      "bridge query",
+      "missing relation"
+    ],
+    "sources": [
+      {
+        "id": "public-r12-20261206",
+        "sha256": "641b678190ef2b6bc4921b66c401f083c6209c978c4497a3eb53d42343ab5134"
+      }
+    ]
+  }
+]

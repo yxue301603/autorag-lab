@@ -1,0 +1,12 @@
+/bench/
+/data/
+/sealed/
+/provider/
+/jobs/
+/queues/
+/tmp/
+/cache/
+/software/
+*.token
+*.pem
+*.key

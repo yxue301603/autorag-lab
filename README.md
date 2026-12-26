@@ -1,5 +1,7 @@
 # autorag-lab
 
+ABC 版本树、在线经验、离线经验、并行构建和封装测试接口的实现见 [methods/abc_parallel](methods/abc_parallel/README.md)。
+
 本项目统一保存 AutoRAGBench 基础对齐代码和后续优化。GitHub 目标为 `yxue301603/autorag-lab`，仓库采用公开可见性。
 
 当前三任务基础代码整理说明、对齐结论和运行入口见 [BASELINE.md](BASELINE.md)。官方代码固定于 `2c32821b363a5613548bda023e2412b6c1e6d57d`，源码核验记录见 [docs/baseline-alignment.json](docs/baseline-alignment.json)。后续优化在同一仓库中以独立提交记录。

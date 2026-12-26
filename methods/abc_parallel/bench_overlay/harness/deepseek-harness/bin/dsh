@@ -1,0 +1,5 @@
+#!/bin/bash
+# DeepSeek Harness (deepseek-ai/deepseek-harness) CLI, from the PyPI wheel deepseek-harness-sdk==0.2.1rc2
+# (bundled single-file Node runtime, no system Node needed). The venv console script has a /WORK/PUBLIC
+# shebang that does not exist inside the sandbox, so launch the module through the venv python instead.
+exec /WORK/PUBLIC/wangchaok_work/xueyue/campaigns/abc-sealed-test-20261226/bench/harness/deepseek-harness/venv/bin/python3 -c "import sys; from deepseek_harness_runtime import main; sys.argv[0] = \"dsh\"; sys.exit(main())" "$@"
