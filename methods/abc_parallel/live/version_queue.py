@@ -22,11 +22,15 @@ def atomic_json(path, value):
     os.replace(temp, path)
 
 
+class SnapshotSymlinkError(ValueError):
+    """Safe public error code. A snapshot cannot depend on a link target."""
+
+
 def manifest(root):
     result = {}
     for path in sorted(Path(root).rglob('*')):
         if path.is_symlink():
-            raise ValueError('Snapshots must contain regular files, not symlinks: ' + str(path))
+            raise SnapshotSymlinkError('Snapshots must contain regular files, not symlinks: ' + str(path))
         if path.is_file():
             digest = hashlib.sha256()
             with path.open('rb') as stream:
@@ -213,8 +217,8 @@ def available_resources(config):
     output = subprocess.check_output(['nvidia-smi', '--query-gpu=memory.free', '--format=csv,noheader,nounits',
                                       '--id=' + config['gpu_uuid']], text=True)
     gpu = int(output.strip())
-    return {'cpu': config['validation_cpu_budget'], 'ram_mb': min(ram, config['validation_ram_mb_budget']),
-            'gpu_mb': min(gpu, config['validation_gpu_mb_budget'])}
+    # Keep physical availability separate from the booking cap checked in fits().
+    return {'cpu': config['validation_cpu_budget'], 'ram_mb': ram, 'gpu_mb': gpu}
 
 
 def fits(row, active, config, measured):
@@ -222,7 +226,7 @@ def fits(row, active, config, measured):
     for field, reserve in (('cpu', 0), ('ram_mb', config['ram_headroom_mb']), ('gpu_mb', config['gpu_headroom_mb'])):
         booked = sum(job[field] for job in active)
         budget = config['validation_' + field + '_budget']
-        if booked + row[field] > budget or row[field] + reserve > measured[field]:
+        if booked + row[field] > budget or (row[field] and row[field] + reserve > measured[field]):
             return False
     return True
 

@@ -19,6 +19,8 @@ def best_test_job(jobs, test_count, test_sha256):
         score, latency = result.get("score"), result.get("latency_mean")
         if result.get("n") != test_count or result.get("questions_sha256") != test_sha256:
             continue
+        if result.get('delivery_failed') or result.get('n_invalid', 0) >= test_count:
+            continue
         if result.get("gateway_audit") != "passed":
             continue
         if not isinstance(score, (float, int)) or not isinstance(latency, (float, int)):

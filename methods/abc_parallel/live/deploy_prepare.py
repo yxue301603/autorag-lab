@@ -25,7 +25,7 @@ for directory in ('provider', 'tmp', 'cache', 'catalog', 'queues'):
     (ROOT / directory).mkdir(exist_ok=True)
 BENCH.mkdir(exist_ok=True)
 for source in (BASE / 'bench').iterdir():
-    if source.name in ('runs', 'records', 'data', 'hidden', 'cache', '__pycache__'):
+    if source.name.startswith('.abc-hidden-') or source.name in ('runs', 'records', 'data', 'hidden', 'cache', '__pycache__'):
         continue
     target = BENCH / source.name
     if not target.exists():
@@ -35,7 +35,7 @@ for name in ('provider.py', 'harness_proxy.py', 'harness_proxy.sh', 'run_worker.
     if not (ROOT / 'jobs/runtime-copied.json').exists():
         shutil.copy2(BASE / 'live' / name, target)
 (ROOT / 'jobs/runtime-copied.json').write_text('{"copied": true}')
-for path in (BENCH / 'configs', BENCH / 'agents', BENCH / 'scripts', BENCH / 'slurm', BENCH / 'harness' / 'deepseek-harness' / 'bin', ROOT / 'live'):
+for path in (BENCH / 'configs', BENCH / 'agents', BENCH / 'judges', BENCH / 'scripts', BENCH / 'slurm', BENCH / 'harness' / 'deepseek-harness' / 'bin', ROOT / 'live'):
     for file in path.rglob('*'):
         if file.is_symlink() or not file.is_file() or file.stat().st_size > 2000000:
             continue
@@ -49,12 +49,20 @@ for path in (BENCH / 'configs', BENCH / 'agents', BENCH / 'scripts', BENCH / 'sl
 venv_config = BENCH / 'harness/deepseek-harness/venv/pyvenv.cfg'
 venv_config.write_text(venv_config.read_text().replace(str(BASE.resolve()), str(ROOT.resolve())))
 
+# Share only the input data. Never inherit prior hidden/multireader outputs.
+hidden = BENCH / 'hidden'
+outputs = hidden / 'multireader'
+if hidden.resolve().parent != BENCH.resolve() or outputs.is_symlink():
+    raise RuntimeError('Existing terminal output path must be isolated before preparing a campaign')
+outputs.mkdir(parents=True, mode=0o700, exist_ok=True)
+if any(outputs.iterdir()):
+    raise RuntimeError('Existing evaluation outputs require a distinct fresh campaign')
 for target, source in [(ROOT / 'software', BASE / 'software'),
                        (BENCH / 'data/formal-v2', ROOT / 'data'),
-                       (BENCH / 'hidden', BASE / 'bench/hidden')]:
+                       (BENCH / 'hidden/formal-v2', BASE / 'bench/hidden/formal-v2')]:
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.exists():
-        target.symlink_to(source, target_is_directory=True)
+        target.symlink_to(source.resolve(), target_is_directory=True)
 shutil.copy2(ROOT.parent / 'paper-abc-20261213/catalog/cards_v2.json', ROOT / 'catalog/cards_v2.json')
 shutil.copy2(BASE / 'jobs/original_workers.json', ROOT / 'jobs/original_workers.json')
 shutil.copy2(BASE / 'jobs/launch_budget.json', ROOT / 'jobs/launch_budget.json')

@@ -31,8 +31,8 @@ judge_one() {  # judge_one <session>: "<judge>" or "<judge>@<k>" (one vote of a 
   cp $RAGENG_ROOT/llm/$PROVIDER/codex_home/models.json $D/.home/.codex/
   sed "s#^model_catalog_json = .*#model_catalog_json = \"$D/.home/.codex/models.json\"#" \
     $RAGENG_ROOT/llm/$PROVIDER/codex_home/config.toml > $D/.home/.codex/config.toml
-  source '/WORK/PUBLIC/wangchaok_work/xueyue/campaigns/baseline-eight-ds1214-20261225/live/harness_proxy.sh'
-  start_harness_proxy judge '/WORK/PUBLIC/wangchaok_work/xueyue/campaigns/baseline-eight-ds1214-20261225/live/harness_proxy.py' || exit 3
+  source "$RAGENG_ROOT/../live/harness_proxy.sh"
+  start_harness_proxy judge "$RAGENG_ROOT/../live/harness_proxy.py" || exit 3
   trap 'kill "$HARNESS_PROXY_PID" 2>/dev/null || true' EXIT
   sed -i "s#^base_url = .*#base_url = \"$HARNESS_URL/\"#" "$D/.home/.codex/config.toml"
   (cd $RAGENG_ROOT && $RAG_BASE_PY judges/render_prompt.py $j $REC) > $D/.home/prompt.txt

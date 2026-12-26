@@ -77,11 +77,33 @@ def finish(task):
     forest = Forest(records/'forest')
     # Agent early exit closes new admissions immediately and can select its already chosen snapshot.
     # Selection never waits on a timestamp check and never ranks incomparable question sets.
+    # An admitted large snapshot may still hold the transactional writer lock.
+    forest.db.execute('PRAGMA busy_timeout=1800000')
     forest.close('agent_phase_ended')
     while any(row['state'] in ('queued','running') for row in forest.jobs()):
         heartbeat = json.loads((forest.root/'heartbeat.json').read_text())
         if time.time()-heartbeat['time']>120:
-            raise RuntimeError('Control heartbeat stale; preserve state for recovery')
+            # If an older controller exited while an admission committed, the
+            # controller lock is free. Only resume a closed queue on this node.
+            import fcntl
+            with (forest.root/'controller.lock').open('a') as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if time.time()-heartbeat['time'] > 300:
+                        raise RuntimeError('Controller unresponsive while holding lock')
+                else:
+                    if time.time() >= forest.config['drain_deadline']:
+                        raise RuntimeError('Drain deadline passed with a stale controller')
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    with (records/'forest_controller_recovery.log').open('a') as log:
+                        proc = subprocess.Popen([sys.executable,str(C/'live/controller.py'),str(forest.root)],
+                                                stdout=log, stderr=subprocess.STDOUT)
+                    time.sleep(3)
+                    if proc.poll() not in (None, 0):
+                        raise RuntimeError('Controller recovery failed')
+                    if time.time()-json.loads((forest.root/'heartbeat.json').read_text())['time'] > 120:
+                        raise RuntimeError('Controller recovery has not refreshed heartbeat')
         time.sleep(3)
     selected = forest.selection()
     if selected:

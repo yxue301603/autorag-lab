@@ -155,7 +155,11 @@ class Forest:
 
     def selection(self):
         from test_contract import best_test_job
-        job = best_test_job(self.jobs(), self.config['test_count'], self.config['test_sha256'])
+        jobs = self.jobs()
+        if self.config.get('response_mode') == 'evidence':
+            from sealed_checks import legacy_candidates
+            jobs = legacy_candidates(self, jobs)
+        job = best_test_job(jobs, self.config['test_count'], self.config['test_sha256'])
         snapshot = job['snapshot']
         expected = json.loads((self.root / 'snapshots' / (snapshot + '.manifest.json')).read_text())
         if manifest(self.root / 'snapshots' / snapshot) != expected:

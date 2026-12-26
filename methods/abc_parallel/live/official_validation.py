@@ -176,6 +176,12 @@ class Attempt:
         if config['response_mode'] == 'evidence':
             evidence = self.output / 'evidence.jsonl'
             prediction.rename(evidence)
+            self.run([config['base_python'], str(Path(__file__).with_name('sealed_checks.py')),
+                      str(self.root), config['task'], config['corpus_dir'], str(questions), str(self.output)],
+                     'corpus_check')
+            checked = self.output / 'reader-input.jsonl'
+            if checked.exists():
+                evidence = checked
             self.run([config['vllm_python'], str(Path(__file__).with_name('sealed_reader.py')),
                       '--questions', str(questions), '--evidence', str(evidence), '--out', str(prediction),
                       '--gateway', 'http://local', '--task', config['task']], 'reader')
@@ -186,13 +192,16 @@ class Attempt:
             raise RuntimeError('Scorer did not account for complete dev set')
         sys.path.insert(0, str(self.root))
         from multireader.gateway_audit import audit
-        audit(self.output)
+        from sealed_checks import check_health, REVISION
+        audit_result = audit(self.output)
+        if config['response_mode'] == 'evidence':
+            check_health(self.output, {r['qid'] for r in records}, scores, audit_result)
         retrieval = json.loads(Path(str(prediction) + '.summary.json').read_text())
         return {'state': 'valid', 'score': scores['primary'], 'n': scores['n'],
                 'latency_mean': retrieval['latency_mean'], 'gateway_audit': 'passed',
                 'n_invalid': scores['n_invalid'], 'primary_metric': scores['primary_metric'],
                 'elapsed': time.time() - self.started, 'dev_sha256': config['dev_sha256'],
-                'shared_reader': True}
+                'shared_reader': True, 'validation_revision': REVISION}
 
 
 def main():

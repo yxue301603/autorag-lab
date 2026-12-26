@@ -1,8 +1,10 @@
+from contextlib import closing
 import fcntl
 import json
 import os
 from pathlib import Path
 import socketserver
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -80,9 +82,17 @@ def api(root):
 
 def serve(root):
     queue = Forest(root)
-    lock = (queue.root / 'controller.lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    server = api(root)
+    with closing(queue.db), (queue.root / 'controller.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        server = api(root)
+        try:
+            dispatch(queue, root)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+def dispatch(queue, root):
     children = {}
     while True:
         for row in queue.jobs():
@@ -130,8 +140,21 @@ def serve(root):
         atomic_json(queue.root / 'heartbeat.json', {'time': time.time(), 'running': [row['id'] for row in running]})
         closed = now >= queue.config['development_deadline'] or queue.db.execute("SELECT 1 FROM settings WHERE key='closed'").fetchone()
         if closed and not any(row['state'] in ('queued', 'running') for row in queue.jobs()):
-            server.shutdown()
-            return
+            # Serialize final shutdown with an admission copying its snapshot.
+            # A reader alone cannot see its uncommitted job row.
+            queue.db.execute('PRAGMA busy_timeout=1000')
+            try:
+                with queue.transaction():
+                    queue.db.execute("INSERT OR IGNORE INTO settings VALUES ('closed','deadline')")
+                    empty = not any(row['state'] in ('queued', 'running') for row in queue.jobs())
+            except sqlite3.OperationalError as error:
+                if 'locked' not in str(error).lower():
+                    raise
+                continue
+            finally:
+                queue.db.execute('PRAGMA busy_timeout=120000')
+            if empty:
+                return
         time.sleep(2)
 
 

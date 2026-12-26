@@ -55,3 +55,13 @@ python -m unittest test_api_privacy.ApiPrivacyTest.test_aggregate_feedback_does_
 ```
 
 live/gpu_smoke.sh 依赖准备好的 campaign 和授权 GPU，覆盖真实鉴权生成、封装测试沙箱、官方读者及清理。
+
+## 运行时修复 R1
+
+每轮独立保存 hidden/multireader 输出。只有 formal-v2 输入目录可与上一轮共享。审核使用当前部署的代理和 CLI。封装验证在送入读者前执行正式证据检查，拒绝服务启动失败、题目覆盖不符和全题无效的尝试。旧验证保留原始数据，按相同规则复核后参与排序。已启动的旧控制器不自动重载调度修复。
+
+在源码目录 methods/abc_parallel/live 下使用以下命令运行回归。Linux 的 Unix socket 测试需要可写的短临时目录路径。部署目录已有同级 bench 时可省略 PYTHONPATH。
+
+```bash
+PYTHONPATH=../../.. python3 -B -m unittest test_test_contract test_sealed_forest test_abc_release test_api_privacy.ApiPrivacyTest.test_aggregate_feedback_does_not_expose_private_payloads
+```
