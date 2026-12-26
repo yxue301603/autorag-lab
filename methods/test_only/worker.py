@@ -105,6 +105,16 @@ def run(root, job):
         if not row["gpu_mb"]:
             runner.environment["CUDA_VISIBLE_DEVICES"] = ""
         result = runner.evaluate()
+        if config.get("dual"):
+            runner.run([config["vllm_python"], "-B", str(Path(__file__).with_name("auxiliary.py")),
+                        "score", str(root), job], "auxiliary")
+            aux = json.loads((output / "auxiliary_scores.json").read_text())
+            if (aux["n"] != result["n"] or aux["primary_metric"] != result["primary_metric"]
+                    or aux["question_sha256"] != result["dev_sha256"]
+                    or aux["model"] != "Llama-3.2-1B-Instruct"):
+                raise InfrastructureFailure("Auxiliary result not comparable")
+            result.update(weak_score=aux["primary"], weak_n_invalid=aux["n_invalid"],
+                          mean_score=(result["score"] + aux["primary"]) / 2)
     except Exception as exc:
         traceback.print_exc()
         state = "failed"

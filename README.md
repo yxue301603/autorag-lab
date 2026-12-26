@@ -1,6 +1,6 @@
 # autorag-lab
 
-本分支提供[原版 Agent 加并行 test 接口](methods/test_only/README.md)。准备运行时设置 `RAGENG_TEST_ONLY=1` 才启用。Agent 对当前工作区提交异步评测，参考分数自行保留最终代码。未启用时沿用基础版。
+本分支提供[原版 Agent 加并行 test 接口](methods/test_only/README.md)。新建运行时用 `RAGENG_TEST_ONLY=1` 启用，额外设置 `RAGENG_TEST_AUX=1` 可让 Qwen3.5-4B 和 Llama-3.2-1B-Instruct 对相同证据分别作答。Agent 自行保留最终代码。不开启时沿用基础版。
 
 ABC 版本树、在线经验、离线经验、并行构建和封装测试接口的实现见 [methods/abc_parallel](methods/abc_parallel/README.md)。
 

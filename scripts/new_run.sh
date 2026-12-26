@@ -52,6 +52,9 @@ set -a; source $RAGENG_ROOT/configs/pilot.env; set +a
 (cd $RAGENG_ROOT && $RAG_BASE_PY scripts/render.py materials/$PROMPT_TEMPLATE $RUN $TASK_NAME) > $REC/prompt.txt
 if [ -f "$REC/test_only/split.json" ]; then
   tee -a "$REC/prompt.txt" < "$RAGENG_ROOT/methods/test_only/prompt.md" >> "$RUN/task/README.md"
+  if [ -f "$REC/test_only/dual.json" ]; then
+    tee -a "$REC/prompt.txt" < "$RAGENG_ROOT/methods/test_only/dual.md" >> "$RUN/task/README.md"
+  fi
 fi
 # .deadline is written by build.sbatch when the agent starts (ignored by the manifest).
 $VLLM_PY $RAGENG_ROOT/scripts/freeze.py hash $RUN/task $REC/task_manifest.json

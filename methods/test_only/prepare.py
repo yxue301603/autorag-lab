@@ -1,12 +1,15 @@
 """Prepare a single fixed development holdout, strictly from the public train split."""
 import json
+import os
 from pathlib import Path
 import shlex
 import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "abc_parallel/live"))
-from prepare_data import SEED, TEST_COUNTS, digest, split
+from prepare_data import SEED, TEST_COUNTS as ABC_COUNTS, digest, split
+
+TEST_COUNTS = {**ABC_COUNTS, "cwq": 2000}
 
 
 def prepare(task, public, run, record):
@@ -18,6 +21,10 @@ def prepare(task, public, run, record):
     private.mkdir(mode=0o700)
     (private / "test.jsonl").write_bytes(test)
     (private / "test.jsonl").chmod(0o400)
+    if os.environ.get("RAGENG_TEST_AUX", "0") == "1":
+        (private / "dual.json").write_text(json.dumps({
+            "primary": "Qwen3.5-4B", "auxiliary": "Llama-3.2-1B-Instruct",
+            "input": "replay fixed reader requests", "version": 1}) + "\n")
     dest = run / "task"
     (dest / "train.jsonl").write_bytes(visible)
     (dest / "test_client.py").write_bytes((HERE / "client.py").read_bytes())

@@ -20,7 +20,7 @@ from version_queue import atomic_json
 
 BUSY = {"copying", "queued", "running"}
 FAILURES = {"gpu_exceeded", "ram_exceeded", "incomplete", "infrastructure_failure", "failed"}
-STAGES = {"startup", "evaluator", "corpus_check", "reader", "score"}
+STAGES = {"startup", "evaluator", "corpus_check", "reader", "score", "auxiliary"}
 
 
 def remove_copy(path):
@@ -54,8 +54,16 @@ def feedback(result, config):
             or any(type(x) not in (int, float) or not math.isfinite(x) for x in (score, latency))
             or latency < 0 or not 0 <= score <= 1):
         return {"state": "incomplete"}
-    return dict(state="valid", score=score, primary_metric=metric, latency_mean=latency,
-                n=n, n_invalid=invalid)
+    reply = dict(state="valid", score=score, primary_metric=metric, latency_mean=latency,
+                 n=n, n_invalid=invalid)
+    if config.get("dual"):
+        weak = result.get("weak_score")
+        errors = result.get("weak_n_invalid")
+        if (type(weak) not in (float, int) or not math.isfinite(weak) or not 0 <= weak <= 1
+                or type(errors) is not int or not 0 <= errors < n):
+            return {"state": "incomplete"}
+        reply.update(weak_score=weak, weak_n_invalid=errors, mean_score=(score + weak) / 2)
+    return reply
 
 
 class Manager:
@@ -96,6 +104,11 @@ class Manager:
                       if other["state"] == "valid" and other["sha256"] == row["sha256"]]
             if len(scores) > 1:
                 row["same_snapshot"] = dict(tests=len(scores), low=min(scores), high=max(scores))
+                if self.config.get("dual"):
+                    for key in ("weak_score", "mean_score"):
+                        values = [x[key] for x in self.jobs.values()
+                                  if x["state"] == "valid" and x["sha256"] == row["sha256"]]
+                        row["same_snapshot"][key] = dict(low=min(values), high=max(values))
         return row
 
     def request(self, data):

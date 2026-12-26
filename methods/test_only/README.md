@@ -16,6 +16,27 @@ sbatch -p YOUR_PARTITION --gres=gpu:1 --cpus-per-task=12 --mem=240G --time=12:00
 
 开关只在创建运行时使用。准备脚本在私有记录目录写入划分清单，后面的启动入口根据清单启用接口。未打开开关的基础版保持原始训练集和提示词。已有运行不能就地切换。验证服务直接使用本仓库的评测器和共享的 Qwen，不需要部署 ABC 目录或补丁。
 
+## 可选的双读者开发评测
+
+R03 同时使用两位小模型。将本地 Llama 3.2 1B Instruct 权重和分词器放在 `models/Llama-3.2-1B-Instruct/` 下，使用支持 Unix socket 的 vLLM。新建运行时用以下命令代替上面的单读者准备命令，随后照常提交作业。
+
+```bash
+RAGENG_TEST_ONLY=1 RAGENG_TEST_AUX=1 bash scripts/new_run.sh "$RUN" multihop_rag
+```
+
+[双读者提示词](dual.md) 会提醒 Agent 用两种模型试验不同候选。生成 `test_only/dual.json` 后，构建服务在开发计时前检查额外模型和真实生成。Llama 使用私有 Unix socket，按整卡显存的 14% 启动，Qwen 的配置保持原值。服务启动后再测可调度显存，运行 `capacity` 查看当时的并发额度。观察到的单读者并发上限不能直接套用。
+
+每个候选只检索一次，仍由原版 Qwen 读者先回答。辅助读者复用同一题号下经核验的原始聊天消息与生成参数，使用相同任务评分器。两种模型的聊天模板和分词不同。检索错误或超限的题对两者均计零分，少量生成截断按各自的无效回答计入原分母。双读者缺一份完整成绩、题号不一致、服务异常时不会返回有效分。
+
+| 返回值 | 含义 |
+| --- | --- |
+| `score`、`n_invalid` | 原 Qwen 开发分和无效数 |
+| `weak_score`、`weak_n_invalid` | Llama 1B 开发分和无效数 |
+| `mean_score` | 两者分数的等权平均，供 Agent 参考 |
+| `same_snapshot` | 同一快照重复成功时，给出各分数的最低值与最高值 |
+
+Agent 自行决定保留哪份工作区。原 `self_check` 仍使用 Qwen。正式五读者、审核、隐藏题和冻结入口均沿用原设置，辅助模型不参加正式评分。
+
 ## Agent 怎么用
 
 ```bash
@@ -55,6 +76,7 @@ T="$TASK_DIR/test"
 | MultiHop-RAG | 400 | PubMedQA | 250 |
 | NQ-Open | 2,000 | HotpotQA | 2,000 |
 | FEVER | 2,000 | WebQSP | 600 |
+| CWQ | 2,000 | | |
 
 相比原版，Agent 可见训练题减少，且可反复查询同一留出集。开发分可能过拟合这一批题或 Qwen，不能代替正式得分。正式隐藏数据的使用、工作区冻结、四项审核与五读者终评仍由原入口处理。Agent 退出或开发时间用尽就关闭未完成的 test。正式 `--eval-only` 跳过整个开发工具。运行历史保留于 `records/<run>/test_only/events.jsonl`，评测临时副本用完即清理。
 

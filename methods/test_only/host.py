@@ -75,8 +75,15 @@ def configuration(root, run_id):
                                    "print(torch.cuda.get_device_properties(0).uuid)"], text=True).strip()
     if not gpu.startswith("GPU-"):
         gpu = "GPU-" + gpu
+    dual = (private / "dual.json").is_file()
+    if dual:
+        from auxiliary import MODEL
+        ready = json.loads((private / "auxiliary_ready.json").read_text())
+        if (ready["model"] != MODEL or not os.environ.get("RAGENG_AUX_SOCKET")
+                or not Path(os.environ["RAGENG_AUX_SOCKET"]).is_socket()):
+            raise RuntimeError("Auxiliary development reader unavailable")
     deadline = int((run / "task/.deadline").read_text())
-    return private, dict(task=split["task"], run_path=str(run), upstream_root=str(root),
+    return private, dict(task=split["task"], dual=dual, run_path=str(run), upstream_root=str(root),
                          dev_path=str(private / "test.jsonl"), dev_sha256=split["test_sha256"],
                          dev_count=split["test_count"], response_mode="evidence", gpu_uuid=gpu,
                          corpus_dir=str(run / "task/corpus"), build_gateway=url, drain_deadline=deadline,

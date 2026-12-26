@@ -52,6 +52,10 @@ if [ "$MODE" != --eval-only ] && [ "$KIND" = agent ]; then
     local t0=$(date +%s); start_vllm
     wait_http "http://127.0.0.1:$VLLM_PORT/health" 1200 || { echo "VLLM_FAILED"; return 1; }
     echo "VLLM_READY $(( $(date +%s)-t0 ))s"
+    if [ -f "$REC/test_only/dual.json" ]; then
+      source "$RAGENG_ROOT/methods/test_only/auxiliary.sh" || return 1
+      start_auxiliary || { echo AUXILIARY_FAILED; return 1; }
+    fi
     start_gateway build $GATEWAY_PORT $REC/gateway_build.jsonl
     wait_http "http://127.0.0.1:$GATEWAY_PORT/health" 60 || { echo "GATEWAY_FAILED"; return 1; }
     export LLM_BASE_URL=http://127.0.0.1:$GATEWAY_PORT/v1
