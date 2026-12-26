@@ -226,6 +226,46 @@ signal("score")
         self.assertEqual(source.stat().st_mode & 0o777, 0o500)
         self.assertNotEqual(self.entry.stat().st_ino, (dest / "start.sh").stat().st_ino)
 
+    @unittest.skipUnless(sys.platform == "linux", "Simulate the cluster cp -a behavior")
+    def test_private_copy_restores_model_and_script_permissions(self):
+        model = self.workspace / "model"
+        model.mkdir()
+        weights = model / "weights"
+        weights.write_bytes(b"unchanged")
+        self.entry.chmod(0o755)
+        weights.chmod(0o664)
+        model.chmod(0o555)
+        self.addCleanup(model.chmod, 0o700)
+
+        def masked_copy(command, check):
+            dest = command[-1]
+            shutil.copytree(self.workspace, dest)
+            (dest / "model").chmod(0o700)
+            (dest / "model/weights").chmod(0o600)
+            (dest / "submission/start.sh").chmod(0o700)
+
+        with patch("snapshot.subprocess.run", side_effect=masked_copy):
+            capture(self.workspace, self.root, "masked")
+        dest = self.root / "snapshots/masked"
+        self.addCleanup((dest / "model").chmod, 0o700)
+        for ref, mode in [(model, 0o555), (weights, 0o664), (self.entry, 0o755)]:
+            replica = dest / ref.relative_to(self.workspace)
+            self.assertEqual(ref.stat().st_mode & 0o777, mode)
+            self.assertEqual(replica.stat().st_mode & 0o777, mode)
+            self.assertFalse(os.path.samefile(ref, replica))
+        self.assertEqual((dest / "model/weights").read_bytes(), weights.read_bytes())
+
+    def test_reject_corrupt_or_linked_copies_before_chmod(self):
+        from snapshot import restore_modes
+        before = {"folder": (1, 1, 0o040755, 0), "file": (1, 2, 0o100644, 9)}
+        for wrong in [None, (1, 2, 0o100644, 9), (2, 2, 0o100600, 7), (2, 2, 0o040700, 9)]:
+            after = {"folder": (2, 1, 0o040700, 0)}
+            if wrong:
+                after["file"] = wrong
+            with patch("snapshot.os.chmod") as chmod, self.assertRaises(ValueError):
+                restore_modes(self.root, before, after)
+            chmod.assert_not_called()
+
     def test_release_only_after_retrieval(self):
         a = self.submit(gpu_mib=36864)
         self.until(lambda: self.state(a) == "running")

@@ -27,6 +27,33 @@ def inventory(root):
     return info
 
 
+def restore_modes(path, before, copied):
+    """Normalize permission drift only inside a complete, independent copy."""
+    if copied.keys() != before.keys():
+        raise ValueError("Incomplete copy: directory entries differ")
+    # Check every entry before the first chmod. A hard link back to the source
+    # would change the live workspace even if the copy appeared identical.
+    source_ids = {entry[:2] for entry in before.values()}
+    pending = []
+    for key, original in before.items():
+        current = copied[key]
+        mode = original[2]
+        if current[:2] in source_ids:
+            raise ValueError("Copy aliases workspace")
+        if (stat.S_IFMT(mode) != stat.S_IFMT(current[2])
+                or (stat.S_ISREG(mode) and original[3] != current[3])):
+            raise ValueError("Incomplete copy: file type or size differs")
+        if current[2] != mode:
+            # Never grant special executable bits on a private copy.
+            if stat.S_ISREG(mode) and mode & (stat.S_ISUID | stat.S_ISGID):
+                raise ValueError("Unsupported executable mode")
+            pending.append((key, stat.S_IMODE(mode)))
+    # Some shared filesystems strip group/other permissions even with cp -a,
+    # or add owner-write on populated directories. Restore children first.
+    for key, mode in sorted(pending, key=lambda item: item[0].count("/"), reverse=True):
+        os.chmod(path / key, mode, follow_symlinks=False)
+
+
 def capture(source, root, job):
     path = root / "snapshots" / job
     before = inventory(source)
@@ -39,12 +66,7 @@ def capture(source, root, job):
     if inventory(source) != before:
         raise ValueError("Workspace changed while copying")
     copied = inventory(path)
-    # Some parallel filesystems leave owner-write set on freshly populated
-    # read-only directories. Restore those modes on this private copy only.
-    for key, original in before.items():
-        if (stat.S_ISDIR(original[2]) and key in copied
-                and copied[key][2] == (original[2] | stat.S_IWUSR) != original[2]):
-            os.chmod(path / key, stat.S_IMODE(original[2]), follow_symlinks=False)
+    restore_modes(path, before, copied)
     copied = inventory(path)
     if copied.keys() != before.keys() or any(
             copied[k][2] != v[2] or (stat.S_ISREG(v[2]) and copied[k][3] != v[3])
