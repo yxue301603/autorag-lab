@@ -31,6 +31,11 @@ Submit each as soon as it is ready, before waiting for earlier results. Compare 
 keep improvements that generalize, combine them, and retest. Budget enough time for a
 complete test and final self_check. Do not interrupt self_check, evaluators or gateways.
 
+The shared reader can occasionally vary even on the same evidence. When a small gain
+would change your final choice, retest the unchanged finalists if time allows, ideally
+with no other tests in flight. Check the same_snapshot score range in status and look
+for consistent improvements on your own labelled samples.
+
 You own the final choice. Restore your chosen files yourself in WORKSPACE, verify the
 service starts there and run the original self_check on that final version. No test
 will update WORKSPACE for you. Pending tests end with the agent or the build deadline.

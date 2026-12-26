@@ -91,6 +91,11 @@ class Manager:
         row = dict(self.jobs[job])
         if row["state"] == "queued":
             row["waiting_for"] = self.plan(Resources(**row["request"]))["waiting_for"]
+        if row["state"] == "valid":
+            scores = [other["score"] for other in self.jobs.values()
+                      if other["state"] == "valid" and other["sha256"] == row["sha256"]]
+            if len(scores) > 1:
+                row["same_snapshot"] = dict(tests=len(scores), low=min(scores), high=max(scores))
         return row
 
     def request(self, data):

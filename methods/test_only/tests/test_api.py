@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -206,6 +207,25 @@ signal("score")
         self.assertNotIn("PRIVATE", json.dumps(self.manager.request(dict(action="status"))))
         self.assertEqual(self.entry.read_text(), "agent choice")
 
+    @unittest.skipUnless(sys.platform == "linux", "Simulate the cluster cp -a behavior")
+    def test_readonly_snapshot_directory_mode_is_restored(self):
+        source = self.entry.parent
+        source.chmod(0o500)
+        self.addCleanup(source.chmod, 0o700)
+
+        def simulate_copy(command, check):
+            target = command[-1]
+            shutil.copytree(self.workspace, target)
+            (target / "submission").chmod(0o700)
+
+        with patch("snapshot.subprocess.run", side_effect=simulate_copy):
+            capture(self.workspace, self.root, "readonly")
+        dest = self.root / "snapshots/readonly/submission"
+        self.addCleanup(dest.chmod, 0o700)
+        self.assertEqual(dest.stat().st_mode & 0o777, 0o500)
+        self.assertEqual(source.stat().st_mode & 0o777, 0o500)
+        self.assertNotEqual(self.entry.stat().st_ino, (dest / "start.sh").stat().st_ino)
+
     def test_release_only_after_retrieval(self):
         a = self.submit(gpu_mib=36864)
         self.until(lambda: self.state(a) == "running")
@@ -218,6 +238,19 @@ signal("score")
         self.assertEqual(self.manager.allocations[a][0], Resources(1, 24576, 0))
         self.manager.close()
         self.assertEqual([self.state(j) for j in (a, b)], ["closed", "closed"])
+
+    def test_same_files_show_score_spread_only_for_valid_repeats(self):
+        self.manager.jobs = {
+            "t0001": dict(state="valid", sha256="a", score=0.8),
+            "t0002": dict(state="valid", sha256="a", score=0.82),
+            "t0003": dict(state="failed", sha256="a"),
+            "t0004": dict(state="valid", sha256="b", score=0.4),
+        }
+        rows = self.manager.request(dict(action="status"))["tests"]
+        self.assertEqual(rows[0]["same_snapshot"], dict(tests=2, low=0.8, high=0.82))
+        self.assertEqual(rows[1]["same_snapshot"], rows[0]["same_snapshot"])
+        self.assertNotIn("same_snapshot", rows[2])
+        self.assertNotIn("same_snapshot", rows[3])
 
     def test_deadline_closes_queue(self):
         a = self.submit(cpu=12)
