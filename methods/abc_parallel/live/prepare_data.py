@@ -39,28 +39,35 @@ def encode(rows):
     )
 
 
+def split(task, raw, test_count):
+    rows = [json.loads(line) for line in raw.split(b"\n") if line.strip()]
+    identities = [str(row["qid"]) for row in rows]
+    if len(set(identities)) != len(rows) or len(rows) <= test_count:
+        raise ValueError(f"Invalid source size or duplicate qids: {task}")
+    groups = {}
+    for row in rows:
+        question = ' '.join(row['question'].casefold().split())
+        groups.setdefault(question, []).append(str(row['qid']))
+    ordered = sorted(groups, key=lambda question: digest(f'{SEED}/{task}/{question}'.encode()))
+    test_ids = set()
+    for question in ordered:
+        test_ids.update(groups[question])
+        if len(test_ids) >= test_count:
+            break
+    visible = [row for row in rows if str(row["qid"]) not in test_ids]
+    test = [row for row in rows if str(row["qid"]) in test_ids]
+    visible_data, test_data = encode(visible), encode(test)
+    if not visible:
+        raise ValueError(f"No visible training questions left: {task}")
+    return visible_data, test_data, len(visible), len(test)
+
+
 def prepare(source, destination):
     manifests = {}
     for task, test_count in TEST_COUNTS.items():
         public = source / task / "public"
         raw = (public / "train.jsonl").read_bytes()
-        rows = [json.loads(line) for line in raw.split(b"\n") if line.strip()]
-        identities = [str(row["qid"]) for row in rows]
-        if len(set(identities)) != len(rows) or len(rows) <= test_count:
-            raise ValueError(f"Invalid source size or duplicate qids: {task}")
-        groups = {}
-        for row in rows:
-            question = ' '.join(row['question'].casefold().split())
-            groups.setdefault(question, []).append(str(row['qid']))
-        ordered = sorted(groups, key=lambda question: digest(f'{SEED}/{task}/{question}'.encode()))
-        test_ids = set()
-        for question in ordered:
-            test_ids.update(groups[question])
-            if len(test_ids) >= test_count:
-                break
-        visible = [row for row in rows if str(row["qid"]) not in test_ids]
-        test = [row for row in rows if str(row["qid"]) in test_ids]
-        visible_data, test_data = encode(visible), encode(test)
+        visible_data, test_data, n_visible, n_test = split(task, raw, test_count)
         visible_dir = destination / "data" / task / "public"
         test_dir = destination / "sealed" / task
         write_once(visible_dir / "train.jsonl", visible_data)
@@ -73,9 +80,9 @@ def prepare(source, destination):
         if corpus.resolve() != (public / "corpus").resolve():
             raise RuntimeError(f"Corpus mismatch: {task}")
         manifests[task] = {
-            "source_count": len(rows),
-            "visible_count": len(visible),
-            "test_count": len(test),
+            "source_count": n_visible + n_test,
+            "visible_count": n_visible,
+            "test_count": n_test,
             "source_sha256": digest(raw),
             "visible_sha256": digest(visible_data),
             "test_sha256": digest(test_data),

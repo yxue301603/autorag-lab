@@ -76,8 +76,14 @@ if [ "$MODE" != --eval-only ] && [ "$KIND" = agent ]; then
   echo $(( $(date +%s) + BUILD_SECONDS )) > $RUN/task/.deadline
   chmod a-w $RUN/task/.deadline $RUN/task
   echo "AGENT_START $(date -Is) deadline=$(date -d @$(cat $RUN/task/.deadline) -Is)"
-  bash $RAGENG_ROOT/agents/run_agent.sh $RUN_ID $SYSTEM
-  AGENT_CODE=$?
+  if [ -f "$REC/test_only/split.json" ]; then
+    export RAGENG_ROOT RAG_BASE_PY VLLM_PY BUDGET_CALLS BUDGET_TOKENS BUDGET_SECONDS SANDBOX
+    "$VLLM_PY" -B "$RAGENG_ROOT/methods/test_only/host.py" "$RUN_ID" "$SYSTEM" || fail test_controller
+    AGENT_CODE=$(cat "$REC/test_only/agent_exit_code") || fail test_controller
+  else
+    bash $RAGENG_ROOT/agents/run_agent.sh $RUN_ID $SYSTEM
+    AGENT_CODE=$?
+  fi
   echo "$AGENT_CODE" > "$REC/agent_exit_code"
   echo "AGENT_END $(date -Is)"
   kill $HFF 2>/dev/null; HFF=

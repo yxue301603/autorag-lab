@@ -1719,6 +1719,18 @@
     "selfcheck/self_check": {
       "sha256": "f6089d22e68e2dab7ae8388767ba932d03da012b7bf1f57e10edb0b57c3faad3",
       "reason": "Resolve the labelled file in the caller working directory before scoring changes directories. Preserve spaces in the path for evaluation and scoring."
+    },
+    "scripts/new_run.sh": {
+      "sha256": "48f4847085bc14ad87eb35840762f761795a55dbfaacd0e884797e75259addd8",
+      "reason": "Opt in with RAGENG_TEST_ONLY=1 to reserve a public training holdout, install the client and append test instructions before hashing the task. Default preparation retains the original train and prompt."
+    },
+    "agents/run_agent.sh": {
+      "sha256": "ec882005f36ec50a3061df4c8a672466522e5b6b55f6fc58550288a4f4d0502e",
+      "reason": "For a prepared test-only run, expose only the read-only directory of its Unix control socket. No test data, records, predictions or scores are mounted."
+    },
+    "slurm/run.sbatch": {
+      "sha256": "e3a7eaa187faad4c87df60a5556fa669f5141f9d23c022d6f7c8d90c4ca406e4",
+      "reason": "Wrap only a test-only development run with the holdout server. The original agent exit code, workspace freeze, judge gate, eval-only path and five-reader pipeline remain in place."
     }
   }
 }

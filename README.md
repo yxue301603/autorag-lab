@@ -1,5 +1,7 @@
 # autorag-lab
 
+本分支提供[原版 Agent 加并行 test 接口](methods/test_only/README.md)。准备运行时设置 `RAGENG_TEST_ONLY=1` 才启用。Agent 对当前工作区提交异步评测，参考分数自行保留最终代码。未启用时沿用基础版。
+
 ABC 版本树、在线经验、离线经验、并行构建和封装测试接口的实现见 [methods/abc_parallel](methods/abc_parallel/README.md)。
 
 本项目统一保存 AutoRAGBench 基础对齐代码和后续优化。GitHub 目标为 `yxue301603/autorag-lab`，仓库采用公开可见性。

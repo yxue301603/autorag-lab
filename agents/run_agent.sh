@@ -43,6 +43,11 @@ SB_ENV=(PATH=$HARNESS_PATH:$SOFTWARE_DIR/node/bin:/usr/local/bin:/usr/bin:/bin
         HF_ENDPOINT=${HF_ENDPOINT_AGENT:-$HF_MIRROR} HF_HUB_DISABLE_XET=1 PIP_INDEX_URL=$PIP_MIRROR UV_INDEX_URL=$PIP_MIRROR
         AGENT_HARNESS=$HARNESS AGENT_REPROMPT=$REPROMPT DEADLINE=$(cat $RUN/task/.deadline)
         PROMPT_FILE=$RUN/home/.prompt.txt)
+if [ -f "$REC/test_only/split.json" ]; then
+  [ -S "${TEST_ONLY_DIR:?missing test controller}/api.sock" ] || exit 3
+  SB_RO+=("$TEST_ONLY_DIR")
+  SB_ENV+=("TEST_SOCKET=$TEST_ONLY_DIR/api.sock")
+fi
 for k in $KEYS; do SB_ENV+=("$k=${!k}"); done
 # optional provider-outage handling (agents/harness/common.sh): set PROVIDER_HEALTH_URL in llm/<provider>/env.sh
 [ -n "${PROVIDER_HEALTH_URL:-}" ] && SB_ENV+=(PROVIDER_HEALTH_URL=$PROVIDER_HEALTH_URL PROVIDER_KEY_VAR=${KEYS%% *})

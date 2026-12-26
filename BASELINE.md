@@ -1,5 +1,7 @@
 # 三任务基础代码使用说明
 
+以下记录对应基础对齐阶段。本分支另在准备、沙箱绑定和启动入口加入三处可选的 [test 接口](methods/test_only/README.md)，六处运行时差异均登记在对齐清单中。原版命令默认不启用该接口。
+
 此文档记录 `yxue301603/autorag-lab` 的基础对齐阶段，后续优化继续在同一公开仓库维护。
 
 本目录整理 QASPER、MuSiQue、MultiHop-RAG 的 DeepSeek Harness 基础实验。实现以官方 AutoRAGBench 提交 `2c32821b363a5613548bda023e2412b6c1e6d57d` 为基准，保留上游运行、评分、审核和安装入口，并提供三任务准备脚本。

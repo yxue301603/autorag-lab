@@ -1,0 +1,72 @@
+# 基础版 Agent 加并行 test
+
+这个分支保留一个原版 Agent、一个可编辑的工作区和原来的开发时限。增加的工具只评测当前工作区的副本。Agent 读完汇总结果后，自己选择、恢复并交付文件。控制器不会选最高分、回写代码或延长预算。开发时可以先做一个有竞争力的 v0，再让不同改动的完整评测相互重叠。
+
+## 准备和运行
+
+先按照仓库根目录的安装说明准备 formal-v2 数据、固定模型、Agent 和评审环境。以下命令需要已配置的 Linux 集群、作业独占的一张 GPU、Singularity 或 bubblewrap。使用新 run ID。
+
+```bash
+export RAGENG_ROOT="$(pwd -P)"
+RUN=test_only_mhr_01
+RAGENG_TEST_ONLY=1 bash scripts/new_run.sh "$RUN" multihop_rag
+sbatch -p YOUR_PARTITION --gres=gpu:1 --cpus-per-task=12 --mem=240G --time=12:00:00 \
+  slurm/run.sbatch "$RUN" dsh-deepseek-reprompt
+```
+
+开关只在创建运行时使用。准备脚本在私有记录目录写入划分清单，后面的启动入口根据清单启用接口。未打开开关的基础版保持原始训练集和提示词。已有运行不能就地切换。验证服务直接使用本仓库的评测器和共享的 Qwen，不需要部署 ABC 目录或补丁。
+
+## Agent 怎么用
+
+```bash
+T="$TASK_DIR/test"
+"$T" capacity --cpu 2 --ram-mib 16384 --gpu-mib 8192
+"$T" submit v0 --cpu 2 --ram-mib 16384 --gpu-mib 8192
+# 提交命令返回后可以继续修改工作区。示例中的各次提交之间需要实际修改候选。
+"$T" submit rerank --cpu 2 --ram-mib 16384 --gpu-mib 8192
+"$T" submit context --cpu 2 --ram-mib 16384 --gpu-mib 8192
+"$T" status
+"$T" status t0001
+"$T" wait t0001
+```
+
+- `capacity` 显示总预算、当前余量、同规格候选的理论上限 `ceiling.slots`、此刻还能启动的份数 `now.slots` 及排队所缺资源 `waiting_for`。实际吞吐还会受读取索引、共享生成器和 GPU 算力影响。
+- `submit` 等独立副本完成后返回 ID。复制期间应保持工作区稳定。多个评测可以同时运行，复制同一可写工作区时一次只接收一份。副本中只接受普通文件和目录。工作区内的程序和索引应使用可迁移路径。保留版本时把备份放在 HOME 下，避免递归进入后续副本。
+- `status` 显示候选的阶段、资源请求和聚合结果，`wait` 等指定评测结束。成功时返回原生指标和分数（0 到 1）、平均检索秒数、题数、无效数。覆盖不全、题集变动、读者异常、全部无效和资源超额都没有可用分数。少量候选错误与生成截断按原评分器保留在分母中。逐题预测、日志与答案只在宿主机保存。
+- `copy_failed` 时检查入口文件、软链接、特殊文件和复制期间的并发写入。`gpu_exceeded` 或 `ram_exceeded` 时核对实际峰值后重新提交。申请显存不含共享 Qwen。仅用 CPU 的检索器可显式设为 0。
+- 先用自己留出的有标签样本定位问题。每轮从同一份可靠的代码出发，分别修改召回、重排或证据压缩，提交后继续做下一个候选。根据多轮结果合并有效改动，最后自己把选定版本放回 WORKSPACE，并执行原版 `self_check`。不要中止评测或自检进程。
+
+## 为什么能并行
+
+每份候选拥有独立工作区、CPU 亲和性、临时目录、隔离网络、Unix socket 和计量网关，复用同一张卡上常驻的 Qwen。评测器使用 `POST /retrieve`，随后校验语料、调用原版固定读者并按原任务评分。每次提交都评估完整留出集。
+
+相同规格的检索器并发上限可由总 CPU 核数、主存、显存分别除以单份申请后向下取整，取最小值。显存申请为 0 时不计算显存这一项。CPU 取当前作业的绑定核，主存参考 Slurm、节点可用量和 cgroup v2 余量，显存取共享模型启动后的空闲量减去 4,096 MiB。派发时还检查 2,048 MiB 的主存和显存余量。已经实际占用的内存不会再次从空闲量中扣除。资源限制依靠进程树采样，不能阻止两次采样之间的瞬时峰值。
+
+检索结束且确认服务子进程已退出后，释放该候选的检索显存与多余 CPU，只保留一个核及原主存预算，用于证据核验和读者评分。此时下一份检索可与读者阶段重叠。Agent 可同时修改下一版，不会启动额外开发 Agent。公共模型的排队会影响耗时，比较候选时也应看分数和无效数。
+
+## 数据和可比性
+
+开发 test 从公开训练集按规范化问题分组并用固定种子排序，复用已有实验的划分规则。下表是目标数，边界重复问题整组留出，实际题数与 SHA-256 写到 `records/<run>/test_only/split.json`。该目录不挂载到 Agent 或候选服务中。
+
+| 任务 | 留出题数 | 任务 | 留出题数 |
+|---|---:|---|---:|
+| QASPER | 720 | MuSiQue | 2,000 |
+| MultiHop-RAG | 400 | PubMedQA | 250 |
+| NQ-Open | 2,000 | HotpotQA | 2,000 |
+| FEVER | 2,000 | WebQSP | 600 |
+
+相比原版，Agent 可见训练题减少，且可反复查询同一留出集。开发分可能过拟合这一批题或 Qwen，不能代替正式得分。正式隐藏数据的使用、工作区冻结、四项审核与五读者终评仍由原入口处理。Agent 退出或开发时间用尽就关闭未完成的 test。正式 `--eval-only` 跳过整个开发工具。运行历史保留于 `records/<run>/test_only/events.jsonl`，评测临时副本用完即清理。
+
+## 代码与验证
+
+- [提示词](prompt.md) 与 [客户端](client.py) 给 Agent 使用。[准备脚本](prepare.py) 生成可见训练集与隔离的 test。
+- [宿主入口](host.py)、[快照](snapshot.py)、[队列](manager.py)、[资源计算](resources.py)、[评测进程](worker.py) 构成 test 接口。
+- 复用 `methods/abc_parallel/live` 中的划分、文件清单、隔离验证和读者适配工具。未启用版本树、经验库、并行构建或自动选版。
+
+```bash
+python3 -B -m unittest discover -s methods/test_only/tests -v
+python3 -B -m unittest discover -s methods/abc_parallel/live
+python3 -B scripts/verify_baseline.py
+```
+
+这些离线测试无需 GPU 或访问数据集。正式运行还需要核对计算节点上的沙箱、GPU 和模型服务。

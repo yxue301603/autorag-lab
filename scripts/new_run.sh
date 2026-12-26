@@ -5,13 +5,24 @@
 set -euo pipefail
 source "${RAGENG_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/configs/pilot.env"
 RUN_ID=$1; TASK_NAME=$2; TEMPLATE=${3:-}
+if [ "${RAGENG_TEST_ONLY:-0}" = 1 ]; then
+  [[ "$RUN_ID" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && "$TASK_NAME" =~ ^[a-z_]+$ &&
+     -z "$TEMPLATE" && "$DATA_VERSION" = formal-v2 && ! -e "$RECORDS_DIR/$RUN_ID" ]] ||
+    { echo "test-only requires a fresh formal-v2 agent run"; exit 2; }
+fi
 RUN=$RUNS_DIR/$RUN_ID; REC=$RECORDS_DIR/$RUN_ID; PUB=$DATA_DIR/$TASK_NAME/public
 [ -e "$RUN" ] && { echo "run $RUN exists"; exit 1; }
 [ -f "$PUB/train.jsonl" ] || { echo "missing $PUB (run tasks.prepare)"; exit 1; }
 mkdir -p $RUN/task $RUN/workspace $RUN/home $REC
-cp -al $PUB/corpus $RUN/task/corpus   # hard links: same files as the data version (read-only), no copy
-cp $PUB/train.jsonl $RUN/task/
-[ -f $PUB/dev.jsonl ] && cp $PUB/dev.jsonl $RUN/task/
+if [ "${RAGENG_TEST_ONLY:-0}" = 1 ]; then
+  "$RAG_BASE_PY" -B "$RAGENG_ROOT/methods/test_only/prepare.py" "$TASK_NAME" "$PUB" "$RUN" "$REC"
+  # Own the copy before chmod, even if the public corpus is a shared symlink.
+  cp -a --reflink=auto "$(readlink -f "$PUB/corpus")" "$RUN/task/corpus"
+else
+  cp -al $PUB/corpus $RUN/task/corpus   # hard links: same files as the data version (read-only), no copy
+  cp $PUB/train.jsonl $RUN/task/
+  [ -f $PUB/dev.jsonl ] && cp $PUB/dev.jsonl $RUN/task/
+fi
 # The paper's protocol (fixed-evidence-v1): the system returns evidence (POST /retrieve), the evaluator answers.
 PROTOCOL=${RAGENG_EVAL_PROTOCOL:-fixed-evidence-v1}
 [ "$PROTOCOL" = fixed-evidence-v1 ] || { echo "Unsupported protocol $PROTOCOL (this release ships fixed-evidence-v1 only)"; exit 2; }
@@ -39,6 +50,9 @@ fi
 set -a; source $RAGENG_ROOT/configs/pilot.env; set +a
 (cd $RAGENG_ROOT && $RAG_BASE_PY scripts/render.py materials/$README_TEMPLATE $RUN $TASK_NAME) > $RUN/task/README.md
 (cd $RAGENG_ROOT && $RAG_BASE_PY scripts/render.py materials/$PROMPT_TEMPLATE $RUN $TASK_NAME) > $REC/prompt.txt
+if [ -f "$REC/test_only/split.json" ]; then
+  tee -a "$REC/prompt.txt" < "$RAGENG_ROOT/methods/test_only/prompt.md" >> "$RUN/task/README.md"
+fi
 # .deadline is written by build.sbatch when the agent starts (ignored by the manifest).
 $VLLM_PY $RAGENG_ROOT/scripts/freeze.py hash $RUN/task $REC/task_manifest.json
 chmod -R a-w $RUN/task/corpus $RUN/task/*.jsonl $RUN/task/*.json $RUN/task/example $RUN/task/README.md \

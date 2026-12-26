@@ -124,6 +124,10 @@ class Attempt:
         if hasattr(self, 'socket_dir'):
             shutil.rmtree(self.socket_dir)
 
+    def audit_gateway(self):
+        from multireader.gateway_audit import audit
+        return audit(self.output)
+
     def evaluate(self):
         config = self.config
         questions = Path(config['dev_path'])
@@ -191,9 +195,8 @@ class Attempt:
         if scores['n'] != config['dev_count']:
             raise RuntimeError('Scorer did not account for complete dev set')
         sys.path.insert(0, str(self.root))
-        from multireader.gateway_audit import audit
         from sealed_checks import check_health, REVISION
-        audit_result = audit(self.output)
+        audit_result = self.audit_gateway()
         if config['response_mode'] == 'evidence':
             check_health(self.output, {r['qid'] for r in records}, scores, audit_result)
         retrieval = json.loads(Path(str(prediction) + '.summary.json').read_text())
