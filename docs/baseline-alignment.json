@@ -1708,6 +1708,10 @@
     "local_shell_syntax": "prepare_baseline.sh passed"
   },
   "runtime_patches": {
+    "evaluator.py": {
+      "sha256": "880c8179a61000bc951ce549fa8f93322a1c60cbc9f863ce1366202ee2a41d87",
+      "reason": "The test-only development worker opts in to fresh gateway admin connections. Keep self-check and official evaluation on their original transport. No retries or changes to budgets or scoring."
+    },
     "scripts/preflight.sh": {
       "sha256": "f1859876e5f3799c2a0ce0a7483a017ca3538ece7f68a0f1f650d97d9dee8bf5",
       "reason": "Fail early when the isolated Codex judge runtime or native optional dependency cannot start; audit and scoring rules are unchanged."

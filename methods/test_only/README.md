@@ -37,6 +37,8 @@ RAGENG_TEST_ONLY=1 RAGENG_TEST_AUX=1 bash scripts/new_run.sh "$RUN" multihop_rag
 
 Agent 自行决定保留哪份工作区。原 `self_check` 仍使用 Qwen。正式五读者、审核、隐藏题和冻结入口均沿用原设置，辅助模型不参加正式评分。
 
+开发测试通过 `--fresh-admin` 为每次网关计时的打开和关闭建立独立连接。这样检索接近空闲连接超时时不会复用旧连接。控制请求不会自动重试，失败的部分结果不计分。正式评测和自检沿用默认连接方式，每题预算不变。
+
 ## Agent 怎么用
 
 ```bash

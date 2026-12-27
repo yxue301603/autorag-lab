@@ -61,6 +61,8 @@ class TestAttempt(Attempt):
 
     def run(self, command, name):
         self.stage = name
+        if name == "evaluator":
+            command = [*command, "--fresh-admin"]
         super().run(command, name)
         if name != "evaluator":
             return

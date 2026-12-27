@@ -31,6 +31,15 @@ def client(base=None, uds=None, timeout=10):
     return httpx.Client(base_url=base, timeout=timeout)
 
 
+def admin_client(base, uds, fresh):
+    gateway = client(base, uds, timeout=10)
+    if fresh:
+        # A slow retrieval can end exactly when the gateway expires its idle
+        # connection. Open/close mutate per-question state, so never retry them.
+        gateway.headers["Connection"] = "close"
+    return gateway
+
+
 def readonly_workspace_cmd(workspace):
     """Prefix that runs a command with `workspace` read-only, the way job B binds it (scripts/run_service.sh).
 
@@ -156,6 +165,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--gateway", help="gateway base url, e.g. http://127.0.0.1:18300")
     ap.add_argument("--gateway-uds", help="gateway unix socket (eval without network)")
+    ap.add_argument("--fresh-admin", action="store_true",
+                    help="use a fresh connection for each development gateway control request")
     ap.add_argument("--admin-token-file", help="read, then deleted; default env GATEWAY_ADMIN_TOKEN")
     ap.add_argument("--llm-base-url", default="")
     ap.add_argument("--service-cmd", help="launch command (sandbox mode); default: direct env -i start.sh")
@@ -185,7 +196,7 @@ def main():
     else:
         token = os.environ.pop("GATEWAY_ADMIN_TOKEN")
     admin = {"X-Admin-Token": token}
-    gw = client(a.gateway, a.gateway_uds, timeout=10)
+    gw = admin_client(a.gateway, a.gateway_uds, a.fresh_admin)
     questions = [json.loads(l) for l in open(a.questions) if l.strip()]
     svc = Service(a)
     summary = {"n": len(questions), "restarts": 0, "delivery_failed": False,
