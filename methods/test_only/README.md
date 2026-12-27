@@ -2,6 +2,29 @@
 
 这个分支保留一个原版 Agent、一个可编辑的工作区和原来的开发时限。增加的工具只评测当前工作区的副本。Agent 读完汇总结果后，自己选择、恢复并交付文件。控制器不会选最高分、回写代码或延长预算。开发时可以先做一个有竞争力的 v0，再让不同改动的完整评测相互重叠。
 
+## 在共享文件系统上更新部署
+
+并行 test 的宿主进程和 Agent 里的 `task/self_check` 都会用到 `evaluator.py`。Agent 通过[单文件只读挂载](../../agents/run_agent.sh)访问它。运行中用重命名、覆盖安装或切换 Git 版本更新这个文件，可能让旧容器报 `[Errno 116] Stale file handle`。宿主进程仍能打开新文件，所以即使异步 test 出分，原自检仍可能失败。
+
+- 保持已启动作业的部署目录不变，直到开发、审核和终评结束。更新代码时另外准备独立目录，在那里生成新 run ID，隔离工作区、测试缓存和终评输出。仅换 run ID 仍会共用同一份评测脚本。
+- 在同一台宿主机上，可用下面的命令记录并复核文件身份和内容。清单应放在 Agent 无权写入的私有记录目录中。比对通过只能说明宿主文件未变。还需核查计算节点沙箱内的自检预检与实际执行记录。
+
+```bash
+# 在已准备好的部署根目录执行，RUN 指向本次新建的运行。
+checkdir="records/${RUN:?set RUN}/test_only"
+test -d "$checkdir" || exit 1
+capture_evaluator_identity() {
+  stat -Lc '%d %i' evaluator.py &&
+    sha256sum evaluator.py selfcheck/self_check "runs/$RUN/task/self_check"
+}
+# 启动前只写一次，保留最初的文件身份。
+( set -C; capture_evaluator_identity > "$checkdir/evaluator.identity" ) || exit 1
+# 在后续检查时仅执行下面的比对，沿用上面的变量和函数。
+capture_evaluator_identity | diff -u "$checkdir/evaluator.identity" -
+```
+
+若有挂载失效，记录受影响的任务、部署时间和原始审核结论。保留原快照与日志。需要重新开发时使用相同的公开数据划分和预算，从新工作区启动并再次走完整审核。补做终评无法恢复开发阶段缺失的自检反馈。
+
 ## 准备和运行
 
 先按照仓库根目录的安装说明准备 formal-v2 数据、固定模型、Agent 和评审环境。以下命令需要已配置的 Linux 集群、作业独占的一张 GPU、Singularity 或 bubblewrap。使用新 run ID。
