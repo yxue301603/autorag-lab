@@ -5,6 +5,10 @@
 set -euo pipefail
 source "${RAGENG_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/configs/pilot.env"
 RUN_ID=$1; TASK_NAME=$2; TEMPLATE=${3:-}
+if [ "${RAGENG_TEST_PAIRED:-0}" = 1 ]; then
+  [[ "${RAGENG_TEST_ONLY:-0}" = 1 && "${RAGENG_TEST_AUX:-0}" = 1 ]] ||
+    { echo "Paired comparisons need RAGENG_TEST_ONLY=1 and RAGENG_TEST_AUX=1"; exit 2; }
+fi
 if [ "${RAGENG_TEST_ONLY:-0}" = 1 ]; then
   [[ "$RUN_ID" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && "$TASK_NAME" =~ ^[a-z_]+$ &&
      -z "$TEMPLATE" && "$DATA_VERSION" = formal-v2 && ! -e "$RECORDS_DIR/$RUN_ID" ]] ||
@@ -54,6 +58,9 @@ if [ -f "$REC/test_only/split.json" ]; then
   tee -a "$REC/prompt.txt" < "$RAGENG_ROOT/methods/test_only/prompt.md" >> "$RUN/task/README.md"
   if [ -f "$REC/test_only/dual.json" ]; then
     tee -a "$REC/prompt.txt" < "$RAGENG_ROOT/methods/test_only/dual.md" >> "$RUN/task/README.md"
+  fi
+  if [ -f "$REC/test_only/paired.json" ]; then
+    tee -a "$REC/prompt.txt" < "$RAGENG_ROOT/methods/test_only/paired.md" >> "$RUN/task/README.md"
   fi
 fi
 # .deadline is written by build.sbatch when the agent starts (ignored by the manifest).

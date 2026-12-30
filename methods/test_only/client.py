@@ -1,7 +1,10 @@
 """Agent-side client. Only this file and the launcher enter the task sandbox."""
 import argparse
+import hashlib
 import json
 import os
+from pathlib import Path
+import stat
 import socket
 import sys
 import time
@@ -19,6 +22,39 @@ def query(request):
     return response
 
 
+def workspace_digest(root):
+    """Hash file contents in the Agent sandbox, never on host paths supplied over the socket."""
+    def fail(exc):
+        raise exc
+
+    def inventory():
+        files = {}
+        for folder, dirs, names, fd in os.fwalk(root, follow_symlinks=False, onerror=fail):
+            for name in dirs + names:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("non-regular workspace entry")
+                rel = (Path(folder) / name).relative_to(root).as_posix()
+                files[rel] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        return files
+
+    before = inventory()
+    if "submission/start.sh" not in before:
+        raise ValueError("missing entry point")
+    files = {}
+    for rel, meta in before.items():
+        h = hashlib.sha256()
+        with (root / rel).open("rb") as stream:
+            for block in iter(lambda: stream.read(1 << 20), b""):
+                h.update(block)
+        files[rel] = dict(bytes=meta[2], sha256=h.hexdigest())
+    if inventory() != before:
+        raise ValueError("workspace changed while hashing")
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Evaluate a copy of WORKSPACE on the development holdout")
     actions = parser.add_subparsers(dest="action", required=True)
@@ -31,11 +67,29 @@ def main():
         p.add_argument("--gpu-mib", type=int, default=8192, help="retriever only, 0 for CPU retrieval")
     actions.add_parser("status").add_argument("id", nargs="?")
     actions.add_parser("wait").add_argument("id")
+    if os.environ.get("RAGENG_TEST_PAIRED") == "1":
+        actions.add_parser("shortlist", help="summarize distinct high-scoring snapshots")
+        compare = actions.add_parser("compare", help="candidate minus reference on the same development questions")
+        compare.add_argument("reference")
+        compare.add_argument("candidate")
+        actions.add_parser("verify", help="compare current file contents with an evaluated snapshot").add_argument("id")
     request = vars(parser.parse_args())
     action = request["action"]
-    if action == "wait":
+    if action in ("wait", "verify"):
         request["action"] = "status"
     row = query(request)
+    if action == "verify":
+        if row["state"] != "valid":
+            raise SystemExit("Verify requires a valid test")
+        try:
+            digest = workspace_digest(Path(os.environ["WORKSPACE"]))
+        except (OSError, ValueError) as exc:
+            raise SystemExit("Check workspace files and stop edits before retrying verify") from exc
+        verified = digest == row["sha256"]
+        print(json.dumps(dict(id=row["id"], files_match=verified)))
+        if not verified:
+            raise SystemExit(1)
+        return
     if action in ("submit", "wait"):
         # A successful submit guarantees that no more reads of WORKSPACE are needed.
         busy = {"copying"} if action == "submit" else {"copying", "queued", "running"}

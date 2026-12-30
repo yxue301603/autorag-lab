@@ -15,6 +15,9 @@ TEST_COUNTS = {**ABC_COUNTS, "cwq": 2000}
 def prepare(task, public, run, record):
     if task not in TEST_COUNTS or (public / "dev.jsonl").exists():
         raise ValueError("Expected a supported formal-v2 public train split without a separate dev")
+    paired = os.environ.get("RAGENG_TEST_PAIRED", "0") == "1"
+    if paired and os.environ.get("RAGENG_TEST_AUX", "0") != "1":
+        raise ValueError("Paired comparisons require the auxiliary reader")
     raw = (public / "train.jsonl").read_bytes()
     visible, test, n_visible, n_test = split(task, raw, TEST_COUNTS[task])
     private = record / "test_only"
@@ -30,6 +33,9 @@ def prepare(task, public, run, record):
     (dest / "test_client.py").write_bytes((HERE / "client.py").read_bytes())
     (dest / "test_client.py").chmod(0o444)
     launcher = '#!/bin/bash\nexec ' + shlex.quote(sys.executable) + ' -IB "$TASK_DIR/test_client.py" "$@"\n'
+    if paired:
+        (private / "paired.json").write_text(json.dumps({"version": 1}) + "\n")
+        launcher = launcher.replace("#!/bin/bash\n", "#!/bin/bash\nexport RAGENG_TEST_PAIRED=1\n")
     (dest / "test").write_text(launcher)
     (dest / "test").chmod(0o555)
     split_info = dict(task=task, seed=SEED, test_count=n_test, visible_count=n_visible,

@@ -1,0 +1,39 @@
+
+### Paired development comparisons and final verification
+
+Use the remaining budget to try distinct retrieval ideas, then compare finalists.
+Start with a strong runnable retriever and save its complete files outside WORKSPACE.
+Measure it early. Reserve enough time for another full test, restoration and self_check.
+
+* Explore different ways of finding and ranking evidence before sweeping small settings.
+  Where the visible training data supports it, compare a lexical and a dense retriever,
+  a learned reranker trained on hard negatives, and a question decomposition or follow-up
+  search grounded in the first retrieval. Pick what suits the task.
+* Keep the ranker fixed when comparing evidence budgets. Compare the strongest complete
+  supporting chain alone, a few diverse chains, and more context. For graph search,
+  distinguish a complete path from the first few text snippets. For multi-hop questions
+  verify that necessary intermediate facts survive. Use only genuine corpus evidence.
+  Judge answerability from support, without inferring labels from dataset templates.
+* Submit independent variants in parallel when capacity permits. Keep named, restorable
+  backups in HOME. Change one factor at a time for comparisons of close alternatives.
+
+    "$TASK_DIR/test" shortlist
+    "$TASK_DIR/test" compare t0001 t0002
+    "$TASK_DIR/test" verify t0002
+
+Shortlist groups identical file contents and shows the three highest snapshot averages
+and each reader's leader, using the first test ID as a handle. Compare takes **two
+specific valid IDs** and returns candidate minus reference on the 0 to 1 scale. It
+pairs both readers on the same holdout questions. Check changed_inputs against
+comparable_inputs. If identical_inputs is true, score variation is repeat noise.
+The approximate 95% intervals describe sampling variation, without adjustment for
+repeated attempts. A small lead, especially with a mean interval crossing zero or
+opposite reader directions, deserves a check on separate labelled training examples.
+Use coverage, consistency, errors and latency alongside the scores.
+
+Choose the final version yourself. Restore its complete files, run verify with its
+valid ID and run the original self_check. Verify compares filenames and file bytes
+using the same snapshot digest. It never writes files and does not check permissions,
+startup or retrieval. Keep scratch files and caches outside WORKSPACE. If you change
+the final files, re-test when time allows and repeat the checks. Report the ID actually
+delivered and any remaining mismatch.

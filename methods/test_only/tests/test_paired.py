@@ -1,0 +1,232 @@
+"""Paired comparisons, shortlist and sandbox verification, using synthetic files only."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import statistics
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+from client import workspace_digest
+from host import supervise
+from manager import Manager
+from paired import Comparisons, MODEL, shortlist, summary
+from prepare import prepare, TEST_COUNTS
+from snapshot import capture
+from test_api import Meter, data
+
+
+def write_rows(path, rows):
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+class Paired(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.root = self.base / "private"
+        self.root.mkdir()
+        self.ws = self.base / "workspace"
+        (self.ws / "submission").mkdir(parents=True)
+        self.entry = self.ws / "submission/start.sh"
+        self.entry.write_text("v0")
+        self.public = self.base / "public"
+        self.public.mkdir()
+        self.ids = ["private-" + str(i) for i in range(4)]
+        self.rows = [dict(qid=q, meta=dict(doc_id="doc-" + str(i // 2))) for i, q in enumerate(self.ids)]
+        file = self.root / "test.jsonl"
+        write_rows(file, self.rows)
+        self.cfg = dict(task="qasper", dev_sha256=hashlib.sha256(file.read_bytes()).hexdigest(),
+                        dual=True, paired=True, dev_count=4, run_path=str(self.base), drain_deadline=time.time() + 60)
+        self.m = Manager(self.root, self.cfg, Meter())
+        self.addCleanup(self.m.close)
+        self.pair = dict(action="compare", reference="t0001", candidate="t0002")
+        self.add("t0001", [0, 0, 0, 1], [1, 1, 0, 0], "a")
+        self.add("t0002", [1, 1, 0, 1], [1, 0, 0, 0], "b")
+
+    def add(self, name, strong, weak, snapshot):
+        path = self.m.folder(name)
+        path.mkdir()
+        for file, values in [("scores.json", strong), ("auxiliary_scores.json", weak)]:
+            rows = [dict(qid=q, valid=True, f1=v) for q, v in zip(self.ids, values)]
+            obj = dict(task="qasper", n=len(rows), primary_metric="f1", n_invalid=0,
+                       primary=statistics.fmean(values), per_question=rows[::-1])
+            if file.startswith("auxiliary"):
+                obj.update(model=MODEL, question_sha256=self.cfg["dev_sha256"])
+            (path / file).write_text(json.dumps(obj))
+        write_rows(path / "auxiliary_predictions.jsonl",
+                   [dict(qid=q, request_sha256="c" * 64, answer="private-text") for q in self.ids])
+        a, b = statistics.fmean(strong), statistics.fmean(weak)
+        self.m.jobs[name] = dict(id=name, label=name, state="valid", sha256=snapshot,
+                                 primary_metric="f1", score=a, weak_score=b, mean_score=(a + b) / 2,
+                                 n_invalid=0, weak_n_invalid=0)
+
+    def test_paired_covariance_and_cluster_weight(self):
+        result = self.m.request(self.pair)
+        self.assertEqual(result["groups"], 2)
+        self.assertEqual(result["unit"], "document")
+        self.assertEqual(result["score"]["delta"], .5)
+        self.assertEqual(result["score"]["se"], .5)
+        self.assertEqual(result["weak_score"]["delta"], -.25)
+        self.assertEqual(result["mean_score"]["delta"], .125)
+        self.assertEqual(result["mean_score"]["se"], .125)
+        self.assertTrue(result["mean_interval_includes_zero"])
+        self.assertTrue(result["opposite_directions"])
+        self.assertTrue(result["identical_inputs"])
+        self.assertFalse(result["same_snapshot"])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("private", (self.root / "comparisons.jsonl").read_text())
+        reverse = self.m.request(dict(action="compare", reference="t0002", candidate="t0001"))
+        self.assertEqual(reverse["mean_score"]["delta"], -.125)
+        self.assertEqual(reverse["mean_score"]["se"], .125)
+        x = summary([0] * 4, [1, 1, 0, 0], self.ids)
+        self.assertAlmostEqual(x["se"], statistics.stdev([1, 1, 0, 0]) / 2)
+        with self.assertRaises(ValueError):
+            summary([0, 1], [1, 1], ["doc", "doc"])
+
+    def test_inputs_aligned_even_if_permuted_or_partly_absent(self):
+        path = self.m.folder("t0002") / "auxiliary_predictions.jsonl"
+        rows = [json.loads(x) for x in path.read_text().splitlines()]
+        rows[0]["request_sha256"] = "d" * 64
+        rows[1].pop("request_sha256")
+        write_rows(path, rows[::-1])
+        result = self.m.request(self.pair)
+        self.assertEqual((result["comparable_inputs"], result["changed_inputs"]), (3, 1))
+        self.assertFalse(result["identical_inputs"])
+        rows[0]["request_sha256"] = "c" * 64
+        write_rows(path, rows)
+        self.assertFalse(Comparisons(self.root, self.cfg).compute(self.m.jobs, "t0001", "t0002")["identical_inputs"])
+
+    def test_reject_unmatched_private_inputs(self):
+        for key, value in [("dev_sha256", "bad"), ("dev_count", 5), ("dual", False)]:
+            with self.assertRaises(ValueError):
+                Comparisons(self.root, {**self.cfg, key: value})
+        duplicate = self.rows[:-1] + [self.rows[0]]
+        file = self.root / "test.jsonl"
+        write_rows(file, duplicate)
+        with self.assertRaises(ValueError):
+            Comparisons(self.root, dict(self.cfg, dev_sha256=hashlib.sha256(file.read_bytes()).hexdigest()))
+
+    def test_invalid_scores_and_questions_fail_closed(self):
+        path = self.m.folder("t0002") / "auxiliary_scores.json"
+        original = json.loads(path.read_text())
+        rows = original["per_question"]
+        for change in [dict(task="other"), dict(primary_metric="acc"), dict(n=3), dict(n_invalid=1),
+                       dict(model="other"), dict(question_sha256="other"), dict(primary=.1),
+                       dict(per_question=rows + rows[:1]), dict(per_question=rows[:-1] + rows[:1]),
+                       dict(per_question=[dict(rows[0], valid=False)] + rows[1:]),
+                       dict(per_question=[dict(rows[0], f1=True)] + rows[1:]),
+                       dict(per_question=[dict(rows[0], f1=1)] + rows[1:])]:
+            with self.subTest(change=change):
+                path.write_text(json.dumps({**original, **change}))
+                with self.assertRaisesRegex(ValueError, "^comparison unavailable for these tests$"):
+                    self.m.request(self.pair)
+        path.write_text(json.dumps(original))
+        pred = path.with_name("auxiliary_predictions.jsonl")
+        vals = [json.loads(x) for x in pred.read_text().splitlines()]
+        for bad in [vals[:-1], vals + vals[:1], [dict(vals[0], request_sha256="abc")] + vals[1:]]:
+            write_rows(pred, bad)
+            with self.assertRaisesRegex(ValueError, "^comparison unavailable for these tests$"):
+                self.m.request(self.pair)
+
+    def test_invalid_predictions_keep_original_denominator(self):
+        path = self.m.folder("t0002") / "scores.json"
+        doc = json.loads(path.read_text())
+        doc["n_invalid"] = 1
+        zero = next(row for row in doc["per_question"] if not row["f1"])
+        zero["valid"] = False
+        path.write_text(json.dumps(doc))
+        self.m.jobs["t0002"]["n_invalid"] = 1
+        got = self.m.request(self.pair)
+        self.assertEqual(got["n"], 4)
+        self.assertEqual(got["score"]["candidate"], .75)
+
+    def test_bad_queries_cannot_read_private_artifacts(self):
+        self.m.jobs["t0003"] = {"state": "failed"}
+        for q in [dict(self.pair, candidate=v) for v in ["../x", "t0001", "t0003", "t0004", None, []]] + [
+                dict(self.pair, path="anything"), dict(action="shortlist", raw=True)]:
+            with self.assertRaises(ValueError):
+                self.m.request(q)
+        self.m.comparisons = None
+        for q in [dict(action="shortlist"), self.pair]:
+            with self.assertRaisesRegex(ValueError, "unknown action"):
+                self.m.request(q)
+
+    def test_shortlist_snapshot_means_and_reader_leaders(self):
+        rows = [(1., 0.), (.75, .75), (.8, .8), (.81, .81), (0., 1.), (.65, .65)]
+        jobs = {"t%04d" % i: dict(id="t%04d" % i, label=str(i), state="valid", score=a, weak_score=b,
+                                   mean_score=(a+b)/2, sha256=str(i if i != 6 else 2)) for i, (a, b) in enumerate(rows, 1)}
+        jobs["t0007"] = {"state": "failed"}
+        result = shortlist(jobs)
+        self.assertEqual((result["valid_tests"], result["distinct_snapshots"]), (6, 5))
+        picks = result["candidates"]
+        self.assertEqual([x["label"] for x in picks], ["4", "3", "2", "1", "5"])
+        self.assertEqual(picks[2]["mean_range"], [.65, .75])
+        self.assertAlmostEqual(picks[2]["mean_score"], .7)
+        self.assertEqual(picks[2]["repeats"], 2)
+        self.assertEqual(picks[3]["listed_by"], ["score"])
+        self.assertEqual(picks[4]["listed_by"], ["weak_score"])
+
+    def test_verify_matches_real_capture_and_detects_extra_files(self):
+        extra = self.ws / "submission/.配置"
+        extra.write_text("test")
+        value = capture(self.ws, self.root, "example")
+        self.assertEqual(workspace_digest(self.ws), value)
+        self.entry.chmod(0o755)
+        self.assertEqual(workspace_digest(self.ws), value)
+        extra.write_text("edit")
+        self.assertNotEqual(workspace_digest(self.ws), value)
+        extra.unlink()
+        self.assertNotEqual(workspace_digest(self.ws), value)
+        extra.symlink_to(self.entry)
+        with self.assertRaises(ValueError):
+            workspace_digest(self.ws)
+        extra.unlink()
+        self.entry.unlink()
+        with self.assertRaises(ValueError):
+            workspace_digest(self.ws)
+
+    def test_command_is_opt_in(self):
+        (self.public / "train.jsonl").write_bytes(data(TEST_COUNTS["pubmedqa"] + 7))
+        for dual, enabled in [("0", "1"), ("1", "0"), ("1", "1")]:
+            run = self.base / (dual + enabled)
+            (run / "task").mkdir(parents=True)
+            record = run / "records"
+            record.mkdir()
+            with patch.dict(os.environ, RAGENG_TEST_AUX=dual, RAGENG_TEST_PAIRED=enabled):
+                if dual == "0":
+                    with self.assertRaises(ValueError):
+                        prepare("pubmedqa", self.public, run, record)
+                    self.assertFalse((record / "test_only").exists())
+                    continue
+                prepare("pubmedqa", self.public, run, record)
+            self.assertEqual((record / "test_only/paired.json").exists(), enabled == "1")
+            self.assertFalse((run / "task/paired.json").exists())
+            self.assertEqual("export RAGENG_TEST_PAIRED=1" in (run / "task/test").read_text(), enabled == "1")
+
+    def test_client_over_unix_socket(self):
+        self.m.jobs["t0001"]["sha256"] = workspace_digest(self.ws)
+        code = """
+import json, os, subprocess, sys
+os.environ['TEST_SOCKET'] = os.path.join(os.environ['TEST_ONLY_DIR'], 'api.sock')
+def call(*args, expected=0):
+    p = subprocess.run([sys.executable, '-IB', sys.argv[1], *args], capture_output=True, timeout=10)
+    assert p.returncode == expected, p.stderr
+    return json.loads(p.stdout)
+assert call('shortlist')['distinct_snapshots'] == 2
+assert call('compare', 't0001', 't0002')['mean_score']['delta'] == .125
+assert call('verify', 't0001')['files_match']
+assert not call('verify', 't0002', expected=1)['files_match']
+"""
+        with patch.dict(os.environ, WORKSPACE=str(self.ws), RAGENG_TEST_PAIRED="1"):
+            self.assertEqual(supervise(self.m, [sys.executable, "-c", code, HERE / "client.py"]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

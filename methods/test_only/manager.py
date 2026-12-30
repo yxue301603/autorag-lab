@@ -76,6 +76,10 @@ class Manager:
         self.allocations = {}
         self.free, self.usage = meter.sample([])
         self.next_sample = 0
+        self.comparisons = None
+        if config.get("paired"):
+            from paired import Comparisons
+            self.comparisons = Comparisons(root, config)
         (root / "jobs").mkdir()
         (root / "snapshots").mkdir()
         atomic_json(root / "config.json", config)
@@ -116,6 +120,8 @@ class Manager:
             raise ValueError("invalid request")
         action = data.get("action")
         remaining = max(0, int(self.deadline - time.time()))
+        if self.comparisons is not None and action in ("compare", "shortlist"):
+            return self.comparisons.request(self.jobs, data)
         if action == "status" and data.keys() <= {"action", "id"}:
             job = data.get("id")
             if job is None:
