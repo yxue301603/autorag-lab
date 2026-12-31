@@ -173,6 +173,46 @@ class Paired(unittest.TestCase):
         self.assertEqual(picks[3]["listed_by"], ["score"])
         self.assertEqual(picks[4]["listed_by"], ["weak_score"])
 
+    def test_shortlist_pairs_match_compare_and_hide_input_contents(self):
+        self.add("t0003", [1] * 4, [1] * 4, "c")
+        self.add("t0004", [0] * 4, [1] * 4, "c")
+        q = self.m.folder("t0003") / "auxiliary_predictions.jsonl"
+        write_rows(q, [dict(qid=name, request_sha256=h, answer="private-text")
+                       for name, h in zip(self.ids, ["c" * 64, "e" * 64, None, "c" * 64])])
+        answer = self.m.request(dict(action="shortlist"))
+        self.assertEqual(answer["distinct_snapshots"], 3)
+        self.assertEqual(len(answer["input_overlap"]), 3)
+        self.assertNotIn("t0004", json.dumps(answer))
+        for row in answer["input_overlap"]:
+            check = self.m.request(dict(action="compare", reference=row["reference"], candidate=row["candidate"]))
+            keys = {"reference", "candidate", "n", "comparable_inputs", "changed_inputs", "identical_inputs"}
+            self.assertEqual(row, {k: check[k] for k in keys})
+            incomplete = "t0003" in (row["reference"], row["candidate"])
+            self.assertEqual(row["changed_inputs"], int(incomplete))
+            self.assertEqual(row["comparable_inputs"], 4 - int(incomplete))
+            self.assertEqual(row["identical_inputs"], not incomplete)
+        for marker in ["private-", "c" * 64, "e" * 64, str(self.root)]:
+            self.assertNotIn(marker, json.dumps(answer))
+        self.assertEqual(self.m.comparisons.load.cache_info().misses, 3)
+
+    def test_shortlist_unavailable_pair_keeps_ranking_without_false_identity(self):
+        q = self.m.folder("t0002") / "auxiliary_predictions.jsonl"
+        q.write_text("private-invalid")
+        answer = self.m.request(dict(action="shortlist"))
+        self.assertEqual([x["id"] for x in answer["candidates"]], ["t0002", "t0001"])
+        self.assertEqual(answer["input_overlap"], [dict(reference="t0002", candidate="t0001", unavailable=True)])
+        for marker in ["private", str(self.root)]:
+            self.assertNotIn(marker, json.dumps(answer))
+
+    def test_shortlist_never_compares_incomplete_jobs_or_a_single_snapshot(self):
+        self.m.jobs["t0002"]["state"] = "running"
+        answer = self.m.request(dict(action="shortlist"))
+        self.assertEqual(answer["input_overlap"], [])
+        self.assertNotIn("input_note", answer)
+        self.assertEqual(self.m.comparisons.load.cache_info().misses, 0)
+        self.m.jobs["t0001"]["state"] = "invalid"
+        self.assertEqual(self.m.request(dict(action="shortlist"))["candidates"], [])
+
     def test_verify_matches_real_capture_and_detects_extra_files(self):
         extra = self.ws / "submission/.配置"
         extra.write_text("test")

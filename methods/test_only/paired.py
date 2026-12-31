@@ -1,6 +1,7 @@
 """R04 development-only comparisons. The socket returns aggregates, never examples."""
 from collections import defaultdict
 from functools import lru_cache
+from itertools import combinations
 import hashlib
 import json
 import math
@@ -146,12 +147,35 @@ class Comparisons:
                     opposite_directions=result["score"]["delta"] * result["weak_score"]["delta"] < 0,
                     mean_interval_includes_zero=lo <= 0 <= hi, **result)
 
+    def input_overlap(self, jobs, candidates):
+        """Compare first valid runs. A shortlist holds at most five snapshot handles."""
+        out = []
+        for left, right in combinations(candidates, 2):
+            first, second = left["id"], right["id"]
+            try:
+                pair = self.compute(jobs, first, second)
+            except ValueError:
+                # Preserve the ranking when an archived request is unavailable.
+                # Never classify incomplete data as unchanged or reveal a host error.
+                out.append(dict(reference=first, candidate=second, unavailable=True))
+                continue
+            out.append({key: pair[key] for key in ("reference", "candidate", "n",
+                                                    "comparable_inputs", "changed_inputs", "identical_inputs")})
+        return out
+
     def request(self, jobs, data):
         action = data["action"]
         if action == "compare" and set(data) == {"action", "reference", "candidate"}:
             answer = self.compute(jobs, data["reference"], data["candidate"])
         elif action == "shortlist" and set(data) == {"action"}:
             answer = shortlist(jobs)
+            answer["input_overlap"] = self.input_overlap(jobs, answer["candidates"])
+            if answer["input_overlap"]:
+                answer["input_note"] = (
+                    "Counts use the first valid test of each snapshot. If few reader inputs changed, "
+                    "also check an independently designed alternative on separate visible examples. "
+                    "Formatting alone can change inputs."
+                )
         else:
             raise ValueError("invalid comparison request")
         with (self.root / "comparisons.jsonl").open("a") as log:
