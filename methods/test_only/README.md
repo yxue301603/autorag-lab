@@ -87,6 +87,16 @@ Agent 可在开发期间使用这三个命令。
 
 比较仅提供开发集汇总。宿主机在私有的 `test_only/comparisons.jsonl` 中记录成功的比较与短名单请求。`verify` 通过已有 `status` 查询完成，无需上传文件。详见 [R04 提示词](paired.md)。
 
+### 检查复制后的模型文件
+
+本分支在 R04 冻结版本之后增加了本地检查。启用配对模式时，`submit` 会把常见的零字节模型文件警告写到标准错误，原有标准输出和提交行为保持不变。希望在请求排队前停止，可以加上检查参数。
+
+```bash
+"$TASK_DIR/test" submit rerank-v1 --check-model-files
+```
+
+发现空文件或无法完成检查时，这条命令在沙箱内退出，不会分配测试编号或占用评测资源。检查范围是工作区内的常规文件，包括 `*.safetensors`、`pytorch_model*.bin`、`config.json`、`tokenizer.json` 和 `tokenizer_config.json`。只读取文件元数据，最多显示八个相对路径。它发现不了文件缺失、内容截断但长度非零、提交中的并发写入或模型格式错误。复制命令报错后应停止提交，核对完整备份的大小和摘要，再恢复并运行原版自检。
+
 ## Agent 怎么用
 
 ```bash

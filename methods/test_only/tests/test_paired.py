@@ -1,5 +1,6 @@
 """Paired comparisons, shortlist and sandbox verification, using synthetic files only."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
+import client
 from client import workspace_digest
 from host import supervise
 from manager import Manager
@@ -249,6 +251,62 @@ class Paired(unittest.TestCase):
             self.assertEqual((record / "test_only/paired.json").exists(), enabled == "1")
             self.assertFalse((run / "task/paired.json").exists())
             self.assertEqual("export RAGENG_TEST_PAIRED=1" in (run / "task/test").read_text(), enabled == "1")
+
+    def run_submit(self, *args, paired=True, status=0):
+        env = dict(WORKSPACE=str(self.ws), RAGENG_TEST_PAIRED="1" if paired else "0")
+        with patch.dict(os.environ, env), patch.object(sys, "argv", ["test", "submit", "v0", *args]), \
+                patch.object(sys, "stderr", io.StringIO()) as errors, \
+                patch.object(sys, "stdout", io.StringIO()) as output, \
+                patch.object(client, "query", return_value=dict(id="t0003", state="queued")) as query:
+            if status:
+                with self.assertRaises(SystemExit) as caught:
+                    client.main()
+                query.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
+                return str(caught.exception) + errors.getvalue()
+            client.main()
+            query.assert_called_once_with(dict(action="submit", label="v0", cpu=2, ram_mib=16384, gpu_mib=8192))
+            self.assertEqual(json.loads(output.getvalue()), dict(id="t0003", state="queued"))
+            return errors.getvalue()
+
+    def test_incomplete_model_restore_and_retry(self):
+        model = self.ws / "index" / "reranker"
+        model.mkdir(parents=True)
+        names = ["config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors"]
+        for name in names:
+            (model / name).touch()
+        result = self.run_submit("--check-model-files", status=1)
+        self.assertIn("4 zero-byte", result)
+        for name in names:
+            self.assertIn("index/reranker/" + name, result)
+            self.assertEqual((model / name).read_bytes(), b"")
+            (model / name).write_bytes(b"restored")
+        self.assertEqual(self.run_submit("--check-model-files"), "")
+
+    def test_model_warning_preserves_unchecked_submissions_and_legacy_modes(self):
+        (self.ws / "pytorch_model-00001-of-00002.bin").touch()
+        self.assertIn("zero-byte", self.run_submit())
+        self.assertEqual(self.run_submit(paired=False), "")
+        self.assertIn("unrecognized arguments", self.run_submit("--check-model-files", paired=False, status=2))
+
+    def test_file_check_does_not_read_models_or_follow_links(self):
+        (self.ws / "submission" / "__init__.py").touch()
+        (self.ws / "ready").touch()
+        (self.public / "model.safetensors").touch()
+        (self.ws / "ignored").symlink_to(self.public, target_is_directory=True)
+        (self.ws / "config.json").symlink_to(self.public / "model.safetensors")
+        (self.ws / "adapter_model.safetensors").write_bytes(b"nonempty")
+        with patch.object(Path, "open", side_effect=AssertionError("expected metadata only")):
+            self.assertEqual(self.run_submit("--check-model-files"), "")
+        with self.assertRaises(ValueError):
+            workspace_digest(self.ws)
+
+    def test_preflight_error_is_actionable_and_does_not_leak_host_paths(self):
+        with patch.object(client, "empty_model_files", side_effect=OSError("/private/exception")):
+            result = self.run_submit("--check-model-files", status=1)
+            self.assertIn("Could not inspect", result)
+            self.assertNotIn("/private", result)
+            self.assertIn("Warning", self.run_submit())
 
     def test_client_over_unix_socket(self):
         self.m.jobs["t0001"]["sha256"] = workspace_digest(self.ws)

@@ -22,6 +22,37 @@ def query(request):
     return response
 
 
+def empty_model_files(root):
+    """Spot broken copies before submitting. Inspect only local file metadata."""
+    def fail(exc):
+        raise exc
+
+    for folder, _, names, fd in os.fwalk(root, follow_symlinks=False, onerror=fail):
+        for name in names:
+            if not (name in {"config.json", "tokenizer.json", "tokenizer_config.json"}
+                    or name.endswith(".safetensors")
+                    or (name.startswith("pytorch_model") and name.endswith(".bin"))):
+                continue
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISREG(info.st_mode) and info.st_size == 0:
+                yield (Path(folder) / name).relative_to(root).as_posix()
+
+
+def check_model_copy(strict):
+    try:
+        empty = sorted(empty_model_files(Path(os.environ["WORKSPACE"])))
+    except (KeyError, OSError) as exc:
+        message = f"Could not inspect local model files ({type(exc).__name__}). Check WORKSPACE and retry."
+    else:
+        if not empty:
+            return
+        message = (f"Found {len(empty)} zero-byte model file(s) in WORKSPACE: "
+                   f"{json.dumps(empty[:8])}. Check the copy exit status and restore the files from a verified backup.")
+    if strict:
+        raise SystemExit(f"Test was not submitted. {message}")
+    print(f"Warning: {message}", file=sys.stderr)
+
+
 def workspace_digest(root):
     """Hash file contents in the Agent sandbox, never on host paths supplied over the socket."""
     def fail(exc):
@@ -57,17 +88,21 @@ def workspace_digest(root):
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate a copy of WORKSPACE on the development holdout")
+    paired = os.environ.get("RAGENG_TEST_PAIRED") == "1"
     actions = parser.add_subparsers(dest="action", required=True)
     for action in ("submit", "capacity"):
         p = actions.add_parser(action)
         if action == "submit":
             p.add_argument("label", help="short name, e.g. v0 or rerank-2")
+            if paired:
+                p.add_argument("--check-model-files", action="store_true",
+                               help="stop locally on zero-byte model files or a failed file check")
         p.add_argument("--cpu", type=int, default=2)
         p.add_argument("--ram-mib", type=int, default=16384)
         p.add_argument("--gpu-mib", type=int, default=8192, help="retriever only, 0 for CPU retrieval")
     actions.add_parser("status").add_argument("id", nargs="?")
     actions.add_parser("wait").add_argument("id")
-    if os.environ.get("RAGENG_TEST_PAIRED") == "1":
+    if paired:
         actions.add_parser("shortlist", help="summarize distinct high-scoring snapshots")
         compare = actions.add_parser("compare", help="candidate minus reference on the same development questions")
         compare.add_argument("reference")
@@ -75,6 +110,8 @@ def main():
         actions.add_parser("verify", help="compare current file contents with an evaluated snapshot").add_argument("id")
     request = vars(parser.parse_args())
     action = request["action"]
+    if paired and action == "submit":
+        check_model_copy(request.pop("check_model_files"))
     if action in ("wait", "verify"):
         request["action"] = "status"
     row = query(request)

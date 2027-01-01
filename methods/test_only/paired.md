@@ -16,6 +16,11 @@ Measure it early. Reserve enough time for another full test, restoration and sel
   Judge answerability from support, without inferring labels from dataset templates.
 * Submit independent variants in parallel when capacity permits. Keep named, restorable
   backups in HOME. Change one factor at a time for comparisons of close alternatives.
+* When moving a trained model, check the copy command's exit status and compare sizes
+  or checksums with the backup. A failed copy can leave zero-byte weights and configs.
+  Use `"$TASK_DIR/test" submit v0 --check-model-files` to catch empty model files
+  before queuing a test. Restore any broken files and retry. A nonempty file still
+  needs a startup check.
 
     "$TASK_DIR/test" shortlist
     "$TASK_DIR/test" compare t0001 t0002
