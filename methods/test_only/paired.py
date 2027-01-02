@@ -118,7 +118,38 @@ class Comparisons:
         return (strong, weak, tuple((a + b) / 2 for a, b in zip(strong, weak)),
                 tuple(req[k] for k in self.ids))
 
-    def compute(self, jobs, first, second):
+    def _snapshot(self, jobs, row):
+        """Average each question over valid repeats, leaving the sample size unchanged."""
+        n = len(self.ids)
+        sums = [[0.0] * n for _ in SCORES]
+        repeats = 0
+        requests = None
+        for name, item in jobs.items():
+            if item["state"] != "valid" or item["sha256"] != row["sha256"]:
+                continue
+            if (not re.fullmatch(r"t[0-9]{4,}", name) or item["id"] != name
+                    or item["primary_metric"] != row["primary_metric"]):
+                raise ValueError("invalid repeat")
+            values = self.load(name, item["primary_metric"], item["score"], item["weak_score"],
+                               item["n_invalid"], item["weak_n_invalid"])
+            for acc, scores in zip(sums, values[:3]):
+                for i, value in enumerate(scores):
+                    acc[i] += value
+            # False denotes varying complete requests. Missing data takes precedence.
+            if requests is None:
+                requests = list(values[3])
+            else:
+                for i, digest in enumerate(values[3]):
+                    if digest is None or requests[i] is None:
+                        requests[i] = None
+                    elif requests[i] != digest:
+                        requests[i] = False
+            repeats += 1
+        if not repeats:
+            raise ValueError("no valid tests for snapshot")
+        return tuple(tuple(v / repeats for v in acc) for acc in sums) + (requests, repeats)
+
+    def compute(self, jobs, first, second, snapshot_mean=False):
         if first == second:
             raise ValueError("choose two distinct test IDs")
         rows = []
@@ -129,21 +160,32 @@ class Comparisons:
             rows.append(jobs[name])
         if rows[0]["primary_metric"] != rows[1]["primary_metric"]:
             raise ValueError("different metrics")
+        same = rows[0]["sha256"] == rows[1]["sha256"]
+        if snapshot_mean and same:
+            raise ValueError("choose distinct snapshots or omit --snapshot-mean to compare repeats")
         try:
-            a, b = [self.load(x["id"], x["primary_metric"], x["score"], x["weak_score"],
-                              x["n_invalid"], x["weak_n_invalid"]) for x in rows]
+            if snapshot_mean:
+                a, b = (self._snapshot(jobs, x) for x in rows)
+            else:
+                a, b = [self.load(x["id"], x["primary_metric"], x["score"], x["weak_score"],
+                                  x["n_invalid"], x["weak_n_invalid"]) for x in rows]
             result = {key: summary(a[i], b[i], self.groups) for i, key in enumerate(SCORES)}
         except (ValueError, KeyError, IndexError, TypeError, OSError, OverflowError, RecursionError):
             # Hide host paths, scores for incomplete runs, validation data and raw exceptions.
             raise ValueError("comparison unavailable for these tests") from None
-        comparable = sum(x is not None and y is not None for x, y in zip(a[3], b[3]))
-        changed = sum(x is not None and y is not None and x != y for x, y in zip(a[3], b[3]))
+        complete = [(x, y) for x, y in zip(a[3], b[3]) if x is not None and y is not None]
+        stable = [(x, y) for x, y in complete if x is not False and y is not False]
+        comparable = len(stable)
+        changed = sum(x != y for x, y in stable)
+        if snapshot_mean:
+            result.update(snapshot_mean=True, reference_repeats=a[4], candidate_repeats=b[4],
+                          missing_inputs=len(self.ids)-len(complete), varying_inputs=len(complete)-comparable)
         identical = changed == 0 and comparable == len(self.ids)
         lo, hi = result["mean_score"]["interval95"]
         return dict(reference=first, candidate=second, n=len(self.ids), groups=len(set(self.groups)),
                     unit="document" if self.task == "qasper" else "question",
                     comparable_inputs=comparable, changed_inputs=changed, identical_inputs=identical,
-                    same_snapshot=rows[0]["sha256"] == rows[1]["sha256"],
+                    same_snapshot=same,
                     opposite_directions=result["score"]["delta"] * result["weak_score"]["delta"] < 0,
                     mean_interval_includes_zero=lo <= 0 <= hi, **result)
 
@@ -165,8 +207,12 @@ class Comparisons:
 
     def request(self, jobs, data):
         action = data["action"]
-        if action == "compare" and set(data) == {"action", "reference", "candidate"}:
-            answer = self.compute(jobs, data["reference"], data["candidate"])
+        fields = {"action", "reference", "candidate"}
+        if action == "compare" and set(data) in (fields, fields | {"snapshot_mean"}):
+            mode = data.get("snapshot_mean", False)
+            if type(mode) is not bool:
+                raise ValueError("invalid comparison request")
+            answer = self.compute(jobs, data["reference"], data["candidate"], mode)
         elif action == "shortlist" and set(data) == {"action"}:
             answer = shortlist(jobs)
             answer["input_overlap"] = self.input_overlap(jobs, answer["candidates"])
@@ -183,5 +229,8 @@ class Comparisons:
             if action == "compare":
                 event.update(reference=answer["reference"], candidate=answer["candidate"],
                              changed=answer["changed_inputs"], same=answer["identical_inputs"])
+                if answer.get("snapshot_mean"):
+                    event.update({k: answer[k] for k in ("snapshot_mean", "reference_repeats",
+                                                         "candidate_repeats", "missing_inputs", "varying_inputs")})
             log.write(json.dumps(event, allow_nan=False) + "\n")
         return answer

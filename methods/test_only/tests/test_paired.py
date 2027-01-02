@@ -105,6 +105,68 @@ class Paired(unittest.TestCase):
         write_rows(path, rows)
         self.assertFalse(Comparisons(self.root, self.cfg).compute(self.m.jobs, "t0001", "t0002")["identical_inputs"])
 
+    def test_snapshot_mean_tracks_shortlist_even_when_single_run_order_reverses(self):
+        self.add("t0003", [1] * 4, [1] * 4, "a")
+        self.add("t0004", [0] * 4, [0] * 4, "b")
+        self.m.folder("t0005").mkdir()
+        self.m.jobs["t0005"] = dict(state="running", sha256="b")
+        self.m.jobs["t0006"] = dict(state="failed", sha256="a")
+        self.assertGreater(self.m.request(self.pair)["mean_score"]["delta"], 0)
+        merged = self.m.request(dict(self.pair, snapshot_mean=True))
+        leaders = self.m.request(dict(action="shortlist"))["candidates"]
+        self.assertEqual((merged["n"], merged["groups"]), (4, 2))
+        self.assertEqual((merged["reference_repeats"], merged["candidate_repeats"]), (2, 2))
+        self.assertEqual(merged["mean_score"]["delta"], -.4375)
+        self.assertEqual(merged["mean_score"]["se"], .0625)
+        for i, side in enumerate(("reference", "candidate")):
+            for key in ("score", "weak_score", "mean_score"):
+                self.assertEqual(merged[key][side], leaders[i][key])
+        self.assertTrue(merged["identical_inputs"])
+        self.assertNotIn("private", json.dumps(merged))
+        event = json.loads((self.root / "comparisons.jsonl").read_text().splitlines()[-2])
+        self.assertTrue(event["snapshot_mean"])
+        self.assertEqual(event["reference_repeats"], 2)
+        alt = self.m.request(dict(self.pair, reference="t0003", candidate="t0004", snapshot_mean=True))
+        self.assertEqual(merged["mean_score"], alt["mean_score"])
+        self.assertNotIn("snapshot_mean", self.m.request(self.pair))
+
+    def test_snapshot_request_counts_exclude_missing_and_varying_repeats(self):
+        self.add("t0003", [0] * 4, [0] * 4, "a")
+        self.add("t0004", [1] * 4, [0] * 4, "b")
+        for job, digests in [("t0001", "daec"), ("t0003", "dbcc"), ("t0004", "cc-c")]:
+            write_rows(self.m.folder(job) / "auxiliary_predictions.jsonl",
+                       [dict(qid=q, request_sha256=None if d == "-" else d * 64)
+                        for q, d in zip(self.ids, digests)][::-1])
+        got = self.m.request(dict(self.pair, snapshot_mean=True))
+        self.assertEqual((got["comparable_inputs"], got["changed_inputs"]), (2, 1))
+        self.assertEqual((got["varying_inputs"], got["missing_inputs"]), (1, 1))
+        self.assertFalse(got["identical_inputs"])
+        self.assertEqual(got["n"], 4)
+
+    def test_new_repeat_updates_mean_and_unreadable_valid_repeat_is_not_dropped(self):
+        q = dict(self.pair, snapshot_mean=True)
+        self.assertEqual(self.m.request(q)["mean_score"], self.m.request(self.pair)["mean_score"])
+        self.add("t0003", [1] * 4, [1] * 4, "a")
+        self.assertEqual(self.m.request(q)["reference_repeats"], 2)
+        self.add("t0004", [0] * 4, [1] * 4, "b")
+        (self.m.folder("t0004") / "scores.json").write_text("private-invalid")
+        with self.assertRaisesRegex(ValueError, "^comparison unavailable for these tests$"):
+            self.m.request(q)
+        self.assertEqual(self.m.request(self.pair)["mean_score"]["delta"], .125)
+
+    def test_compare_rejects_ambiguous_snapshots_and_unknown_flags(self):
+        self.add("t0003", [1] * 4, [1] * 4, "a")
+        self.assertTrue(self.m.request(dict(self.pair, candidate="t0003"))["same_snapshot"])
+        with self.assertRaisesRegex(ValueError, "distinct snapshots"):
+            self.m.request(dict(self.pair, candidate="t0003", snapshot_mean=True))
+        for mode in (None, "yes", 1, [], {}):
+            with self.assertRaises(ValueError):
+                self.m.request(dict(self.pair, snapshot_mean=mode))
+        with self.assertRaises(ValueError):
+            self.m.request(dict(self.pair, snapshot_mean=True, sample="private"))
+        with self.assertRaises(ValueError):
+            self.m.request(dict(action="evidence", path="train.jsonl"))
+
     def test_reject_unmatched_private_inputs(self):
         for key, value in [("dev_sha256", "bad"), ("dev_count", 5), ("dual", False)]:
             with self.assertRaises(ValueError):
@@ -319,6 +381,7 @@ def call(*args, expected=0):
     return json.loads(p.stdout)
 assert call('shortlist')['distinct_snapshots'] == 2
 assert call('compare', 't0001', 't0002')['mean_score']['delta'] == .125
+assert call('compare', 't0001', 't0002', '--snapshot-mean')['candidate_repeats'] == 1
 assert call('verify', 't0001')['files_match']
 assert not call('verify', 't0002', expected=1)['files_match']
 """
